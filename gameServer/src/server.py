@@ -121,7 +121,7 @@ async def handler(websocket):
     except websockets.ConnectionClosed:
             print(msg)
 
-        await disconnect(websocket)
+            await disconnect(websocket)
         
 async def main():
     print("Servidor escuchando")

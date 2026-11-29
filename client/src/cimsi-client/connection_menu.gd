@@ -5,10 +5,16 @@ extends Control
 
 @onready var username_field = $PanelContainer/VBoxContainer/VBoxContainer/Username
 @onready var password_field = $PanelContainer/VBoxContainer/VBoxContainer/Password
+@onready var email_field = $PanelContainer/VBoxContainer/VBoxContainer/Email
+
+var username = ""
 
 func _ready() -> void:
-	if SessionManager.check_session():
+	await SessionManager.connection()
+	var respuesta : Array[Variant] = await SessionManager.check_session()
+	if respuesta[0] == true:
 		get_tree().change_scene_to_file(scene_to_load)
+		username = respuesta[1]
 		#cargamos el mundo
 	
 
@@ -17,10 +23,17 @@ func _on_log_in_button_up() -> void:
 	if username_field != "" && password_field != "":
 		print("Los campos estan vacios")
 	else:
-		SessionManager.login(username_field.text,password_field.text)
+		if await SessionManager.login(username_field.text,password_field.text):
+			get_tree().change_scene_to_file(scene_to_load)
+		else:
+			print("Fallo inicio de sesión")
+
 
 func _on_sign_in_button_up() -> void:
 	if username_field != "" && password_field != "":
 		print("Los campos estan vacios")
 	else:
-		SessionManager.signin(username_field.text,password_field.text)
+		if await SessionManager.signin(username_field.text,password_field.text,email_field.text):
+			get_tree().change_scene_to_file(scene_to_load)
+		else:
+			print("Fallo registro")

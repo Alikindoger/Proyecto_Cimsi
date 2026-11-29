@@ -39,6 +39,13 @@ size_flags_horizontal = 4
 placeholder_text = "Username"
 alignment = 1
 
+[node name="Email" type="LineEdit" parent="PanelContainer/VBoxContainer/VBoxContainer" unique_id=1635742794]
+custom_minimum_size = Vector2(313.835, 0)
+layout_mode = 2
+size_flags_horizontal = 4
+placeholder_text = "Email"
+alignment = 1
+
 [node name="Password" type="LineEdit" parent="PanelContainer/VBoxContainer/VBoxContainer" unique_id=317649509]
 custom_minimum_size = Vector2(313.835, 0)
 layout_mode = 2
