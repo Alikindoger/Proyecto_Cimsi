@@ -1,0 +1,19 @@
+version: "3.8"
+
+services:
+  postgres-exporter:
+    image: prometheuscommunity/postgres-exporter-linux-arm64:v0.21.0
+    command:
+      - "--datasource.uri=cimsi-postgres_postgres:5432/cimsi_game?sslmode=disable"
+      - "--datasource.pass-file=/run/secrets/postgres_password"
+    environment:
+      DATA_SOURCE_USER: cimsi_user
+    secrets:
+      - postgres_password
+    networks:
+      - cimsi_net
+    deploy:
+      replicas: 1
+      placement:
+        constraints:
+          - node.labels.db == postgres

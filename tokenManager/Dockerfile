@@ -13,13 +13,11 @@ ENV PYTHONDONTWRITEBYTECODE=1 \
     # Configuración conexión Redis
     REDIS_HOST=redis \
     REDIS_PORT=6379 \
-    REDIS_PASSWORD=cimsi2627 \
     # Configuración conexión Postgre
     POSTGRES_HOST=postgres \
     POSTGRES_PORT=5432 \
     POSTGRES_DB=cimsi_game \
-    POSTGRES_USER=cimsi_user \
-    POSTGRES_PASSWORD=cimsi2627
+    POSTGRES_USER=cimsi_user
 
 WORKDIR /app
 

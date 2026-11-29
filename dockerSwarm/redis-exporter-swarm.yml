@@ -1,0 +1,18 @@
+version: "3.8"
+
+services:
+  redis-exporter:
+    image: oliver006/redis_exporter:alpine
+    entrypoint: ["/bin/sh", "-ec"]
+    command:
+      - |
+        archivo="$$(mktemp /dev/shm/redis-exporter.XXXXXX)"
+        clave="$$(cat /run/secrets/redis_password)"
+        printf '{"redis://cimsi-redis_redis:6379":"%s"}\n' "$$clave" > "$$archivo"
+        exec /redis_exporter -redis.addr=redis://cimsi-redis_redis:6379 -redis.password-file="$$archivo"
+    secrets:
+      - redis_password
+    networks:
+      - cimsi_net
+    deploy:
+      replicas: 1

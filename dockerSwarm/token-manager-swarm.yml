@@ -1,0 +1,41 @@
+version: "3.8"
+
+services:
+  token-manager:
+    image: cimsi-token-manager:swarm-v3
+    entrypoint: ["/bin/sh", "-ec"]
+    command:
+      - |
+        REDIS_PASSWORD="$$(cat /run/secrets/redis_password)"
+        POSTGRES_PASSWORD="$$(cat /run/secrets/postgres_password)"
+        export REDIS_PASSWORD POSTGRES_PASSWORD
+        exec python /app/server.py
+    environment:
+      REDIS_HOST: cimsi-redis_redis
+      REDIS_PORT: "6379"
+      POSTGRES_HOST: cimsi-postgres_postgres
+      POSTGRES_PORT: "5432"
+      POSTGRES_DB: cimsi_game
+      POSTGRES_USER: cimsi_user
+    secrets:
+      - redis_password
+      - postgres_password
+    networks:
+      - cimsi_net
+    deploy:
+      replicas: 1
+      placement:
+        constraints:
+          - node.labels.app == token-manager
+
+secrets:
+  redis_password:
+    external: true
+    name: cimsi_redis_password
+  postgres_password:
+    external: true
+    name: cimsi_postgres_password
+
+networks:
+  cimsi_net:
+    external: true
