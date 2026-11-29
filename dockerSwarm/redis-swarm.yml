@@ -1,0 +1,37 @@
+version: "3.8"
+
+services:
+  redis:
+    image: redis:7-alpine
+    command:
+      - /bin/sh
+      - -ec
+      - |
+        archivo="$$(mktemp /dev/shm/cimsi-redis.XXXXXX)"
+        clave="$$(cat /run/secrets/redis_password)"
+        printf 'protected-mode yes\nrequirepass %s\nmaxmemory 256mb\nmaxmemory-policy allkeys-lru\nsave 60 100\ndir /data\n' "$$clave" > "$$archivo"
+        chown redis:redis "$$archivo"
+        exec docker-entrypoint.sh redis-server "$$archivo"
+    secrets:
+      - redis_password
+    volumes:
+      - redis_data:/data
+    networks:
+      - cimsi_net
+    deploy:
+      replicas: 1
+      placement:
+        constraints:
+          - node.labels.cache == redis
+
+secrets:
+  redis_password:
+    external: true
+    name: cimsi_redis_password
+
+volumes:
+  redis_data:
+
+networks:
+  cimsi_net:
+    external: true

@@ -1,0 +1,19 @@
+version: "3.8"
+
+services:
+  game-server:
+    image: cimsi-game-server:swarm-v1
+    environment:
+      GAME_HOST: "0.0.0.0"
+      TOKEN_MANAGER_URL: "ws://cimsi-token_token-manager:8765"
+    networks:
+      - cimsi_net
+    deploy:
+      replicas: 1
+      placement:
+        constraints:
+          - node.hostname == Worker-1
+
+networks:
+  cimsi_net:
+    external: true

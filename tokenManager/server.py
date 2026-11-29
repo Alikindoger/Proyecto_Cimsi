@@ -16,13 +16,13 @@ TOKEN_JUGANDO = 7776000 # 3 MESES DE TOKEN MIENTRAS ESTÉ EN PARTIDA
 
 REDIS_HOST = os.getenv("REDIS_HOST", "redis") # VALOR DE LA V.E O "redis" SI NO LO ENCUENTRA (NOMBRE SERVICIO)
 REDIS_PORT = int(os.getenv("REDIS_PORT", 6379)) # VALOR DE LA V.E O EL PUERTO 6379 SI NO LO ENCUENTRA
-REDIS_PASSWORD = os.getenv("REDIS_PASSWORD", "cimsi2627") # VALOR DE LA V.E O "cimsi2627" SI NO LO ENCUENTRA
+REDIS_PASSWORD = os.environ["REDIS_PASSWORD"]
 
 POSTGRES_HOST = os.getenv("POSTGRES_HOST", "postgres") # VALOR DE LA V.E O "postgres" SI NO LO ENCUENTRA (NOMBRE SERVICIO)
 POSTGRES_PORT = int(os.getenv("POSTGRES_PORT", 5432)) # VALOR DE LA V.E O EL PUERTO 5432 SI NO LO ENCUENTRA
 POSTGRES_DB = os.getenv("POSTGRES_DB", "cimsi_game") # VALOR DE LA V.E O "cimsi_game" SI NO LO ENCUENTRA
 POSTGRES_USER = os.getenv("POSTGRES_USER", "cimsi_user") # VALOR DE LA V.E O "cimsi_user" SI NO LO ENCUENTRA
-POSTGRES_PASSWORD = os.getenv("POSTGRES_PASSWORD", "cimsi2627") # VALOR DE LA V.E O "cimsi2627" SI NO LO ENCUENTRA
+POSTGRES_PASSWORD = os.environ["POSTGRES_PASSWORD"]
 
 cliente_redis = redis.Redis( # VARIABLE QUE USAMOS PARA INTERACTUAR CON REDIS PARA LA GESTION DE SESIONES
     host=REDIS_HOST, 
@@ -58,13 +58,20 @@ def generate_new_token(user_name):
 
 
 # FUNCIÓN CORE QUE SE ENCARGA DE TODA LA LÓGICA DE TOKEN MANAGER
+async def cerrar_tras_respuesta(websocket):
+    try:
+        await asyncio.wait_for(websocket.wait_closed(), timeout=3)
+    except TimeoutError:
+        await websocket.close()
+
+
 async def manage_connections(websocket):
     try:
         mensaje_inicial = await websocket.recv() # SE ESPERA AL MENSAJE A EVALUAR (ACTIVANDO SU RESPECTIVO PROTOCOLO)
         data_in = json.loads(mensaje_inicial) # SE CARGA DICHO MENSAJE
         if not isinstance(data_in, dict): # SE COMPRUEBA SI EL MENSAJE SIGUE EL FORMATO VÁLIDO DE DICCIONARIO JSON
             await websocket.send(json.dumps({"TYPE": "ERROR", "MESSAGE": "Formato inválido"}))
-            await websocket.close()
+            await cerrar_tras_respuesta(websocket)
             return
 
         # SI ES UN DICCIONARIO JSON CORRECTO, ENTONCES COMPROBAMOS QUE ACCION DEBEMOS EVALUAR
@@ -77,7 +84,7 @@ async def manage_connections(websocket):
 
             if not user_name or not isinstance(user_name, str) or not password or not isinstance(password, str):
                 await websocket.send(json.dumps({"TYPE": "ERROR", "MESSAGE": "Datos inválidos"}))
-                await websocket.close()
+                await cerrar_tras_respuesta(websocket)
                 return
             
             # ENCRIPTACIÓN DE CONTRASEÑA PARA QUE EL SERVICIO SEA SEGURO 
@@ -94,7 +101,7 @@ async def manage_connections(websocket):
             # SI EL EMAIL O EL USERNAME YA ESTÁN EN LA DB, LANZA ERROR
             except asyncpg.UniqueViolationError:
                 await websocket.send(json.dumps({"TYPE": "ERROR", "MESSAGE": "Usuario o email ya registrado"}))
-                await websocket.close()
+                await cerrar_tras_respuesta(websocket)
                 return
 
             # SI HA SALIDO BIEN, GENERA UN TOKEN Y SE LO MANDA A REDIS CON UN TTL DE 15 MIN
@@ -108,7 +115,7 @@ async def manage_connections(websocket):
                 "NAME": user_name,
                 "TOKEN": nuevo_token
             }))
-            await websocket.close()
+            await cerrar_tras_respuesta(websocket)
 
         elif accion == "iniciar_sesion":
             user_name = data_in.get("NAME") 
@@ -125,16 +132,16 @@ async def manage_connections(websocket):
                         "TOKEN": token_recibido,
                         "MESSAGE": "Sesión activa verificada"
                     }))
-                    await websocket.close()
+                    await cerrar_tras_respuesta(websocket)
                     return
                 else: #SI EL TOKEN ES INVÁLIDO (FALSO O CADUCADO), DEBEMOS HACER QUE EL CLIENTE INICIE SESION CON USUARIO Y CONTRASEÑA 
                     await websocket.send(json.dumps({"TYPE": "ERROR", "MESSAGE": "Token caducado"}))
-                    await websocket.close()
+                    await cerrar_tras_respuesta(websocket)
                     return
 
             if not user_name or not isinstance(user_name, str) or not password or not isinstance(password, str):
                 await websocket.send(json.dumps({"TYPE": "ERROR", "MESSAGE": "Datos de inicio de sesión inválidos"}))
-                await websocket.close()
+                await cerrar_tras_respuesta(websocket)
                 return
 
             async with db_pool.acquire() as conn:
@@ -144,7 +151,7 @@ async def manage_connections(websocket):
                 )
                 if not player or not bcrypt.checkpw(password.encode("utf-8"), player["password_hash"].encode("utf-8")): # SI EL USUARIO O LA CONTRASEÑA SON INCORRECTOS, ERROR
                     await websocket.send(json.dumps({"TYPE": "ERROR", "MESSAGE": "Credenciales incorrectas"}))
-                    await websocket.close()
+                    await cerrar_tras_respuesta(websocket)
                     return
 
                 await conn.execute("UPDATE players SET last_login = CURRENT_TIMESTAMP WHERE id = $1", player["id"]) # ACTUALIZAMOS EN LA DB PERSISTENTE LA COLUMNA DE ULTIMO LOGIN
@@ -159,7 +166,7 @@ async def manage_connections(websocket):
                     "TOKEN": token_existente,
                     "MESSAGE": "Token vigente devuelto"
                 }))
-                await websocket.close()
+                await cerrar_tras_respuesta(websocket)
                 return
 
             nuevo_token = generate_new_token(user_name) # SI NO TENÍA TOKEN VÁLIDO LE DAMOS UNO NUEVO
@@ -171,7 +178,7 @@ async def manage_connections(websocket):
                 "TOKEN": nuevo_token,
                 "MESSAGE": "Nuevo token generado"
             }))
-            await websocket.close()
+            await cerrar_tras_respuesta(websocket)
 
         elif accion == "validar_token": # PROTOCOLO ENCARGADO DE UNA VALIDACIÓN DE TOKEN PUNTUAL 
             token_recibido = data_in.get("TOKEN")
@@ -189,7 +196,7 @@ async def manage_connections(websocket):
                     "VALID": False,
                     "MESSAGE": "Token inválido o caducado"
                 }))
-            await websocket.close()
+            await cerrar_tras_respuesta(websocket)
 
         elif accion == "jugar": # SI LE DAMOS AL BOTÓN "JUGAR" INICIA ESTE PROTOCOLO
             token_recibido = data_in.get("TOKEN")
@@ -206,7 +213,7 @@ async def manage_connections(websocket):
                     "TYPE": "ERROR",
                     "MESSAGE": "Token inválido o caducado"
                 }))
-            await websocket.close()
+            await cerrar_tras_respuesta(websocket)
 
         elif accion == "cerrar_sesion": # POR ÚLTIMO SI CERRAMOS SESIÓN, INICIAMOS ESTE PROTOCOLO
             token_recibido = data_in.get("TOKEN")
@@ -215,11 +222,11 @@ async def manage_connections(websocket):
             if usuario_del_token: # SI HAY TOKEN VÁLIDO, LE CAMBIAMOS SU TTL A UN DÍA
                 await refresh_token_ttl(usuario_del_token, token_recibido, TOKEN_ACTIVO)
                 await websocket.send(json.dumps({"TYPE": "sistema", "MESSAGE": "Fecha de caducidad actualizada"}))
-            await websocket.close() # SI NO HAY TOKEN VÁLIDO AL CERRAR LA SESIÓN (SI CADUCA EN MEDIO DE LA SESIÓN), NO PASA NADA
+            await cerrar_tras_respuesta(websocket) # SI NO HAY TOKEN VÁLIDO AL CERRAR LA SESIÓN (SI CADUCA EN MEDIO DE LA SESIÓN), NO PASA NADA
 
         else:
             await websocket.send(json.dumps({"TYPE": "ERROR", "MESSAGE": "Acción no reconocida"}))
-            await websocket.close()
+            await cerrar_tras_respuesta(websocket)
 
     except (websockets.exceptions.ConnectionClosed, json.JSONDecodeError):
         pass
