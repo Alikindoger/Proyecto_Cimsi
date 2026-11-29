@@ -9,24 +9,70 @@ port = 8081
 # Lista que guarda todas las conexiones (websockets) de los usuarios conectados
 connected_players = []
 
+player_position = {}
+
 # Protocolo de inicio para que los usuarios que se conectan reciban la información sobre el servidor
 async def init(webs):
     message = {}
     message["TYPE"] = "INIT"
     message["ID"] = webs.id.int
+    message["X"] = player_position[webs][0] #nos manda nuestra posicon de inicio
+    message["Y"] = player_position[webs][1]
+
     await unicast(message, webs)
+
 
     for ws in connected_players:
         if ws != webs:
             message.clear()
             message["TYPE"] = "PLAYER_RESET"
             message["ID"] = ws.id.int
+            message["X"] = player_position[ws][0] #posicion de los otros jugadores ya conectados
+            message["Y"] = player_position[ws][1]
             await unicast(message, webs)
+
+
+async def handle_player_move(web, data):
+    data_to_send = {}
+    data_to_send["TYPE"] = "PLAYER_MOVED"
+    data_to_send["X"] = data["X"]
+    data_to_send["Y"] = data["Y"]
+    data_to_send["ID"] = web.id.int
+
+    player_position[web] = (data["X"],data["Y"]) # almacena informacion redis
+
+    await broadcast(data_to_send,web)
+
 
 # Protocolo para que el resto de usuarios (ya conectados) sepan cuando otro se conecta al servidor
 async def player_reset(ws):
-    message = {"TYPE":"PLAYER_RESET","ID": ws.id.int}
+    message = {}
+    message["TYPE"] = "PLAYER_RESET"
+    message["X"] = player_position[ws][0]
+    message["Y"] = player_position[ws][0]
+    message["ID"] = ws.id.int
+
     await broadcast(message,ws)
+
+async def verify_connection(data,ws):
+        
+    #comprobación token (por implementar)
+
+    if (await verify_token(data["TOKEN"])):
+
+        # Se guarda la conexión entrante si el token es correcto
+        connected_players.append(ws)
+        player_position[ws] = (0.0,0.0) # posicion de inicio (cambiar con redis)
+        #envia toda al información a los 
+        await init(ws)
+        await player_reset(ws)
+    else:
+        print("Token invalido") # TO-DO: Protocolo conexion invalida
+
+
+async def verify_token(token):
+    #TO-DO: conectar al servidor de verificacion de tokens
+    pass
 
 # Protocolo para cuando se desconecta un usuario
 async def disconnect(ws):
@@ -51,20 +97,19 @@ async def broadcast(message, avoid_ws = -1):
 # Función que realiza todos los protocolos necesarios al conectarse un usuario
 async def handler(websocket):
     # Debug
-    print("¡Cliente conectado!")
-    
-    #comprobación token (por implementar)
-
-    # Se guarda la conexión entrante si el token es correcto
-    connected_players.append(websocket)
-    
-    #envia toda al información a los 
-    await init(websocket)
-    await player_reset(websocket)
+    print("Conexión recibida, pendiente de verificación")
 
     try:
         async for msg in websocket:
-            print(msg)
+            data = json.loads(msg)
+
+            match data["TYPE"]:
+                case "CONNECTION_INFO":
+                    await verify_connection()
+
+                case "PLAYER_MOVE":
+                   await handle_player_move(websocket, data) 
+
     except websockets.ConnectionClosed:
         await disconnect(websocket)
         
@@ -75,3 +120,4 @@ async def main():
 
 if __name__ == "__main__":
     asyncio.run(main())
+

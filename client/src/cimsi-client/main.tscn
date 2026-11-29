@@ -19,7 +19,7 @@ scale = Vector2(0.6349195, 0.548386)
 text = "Connect"
 script = ExtResource("2_h2yge")
 
-[node name="hi" type="Node2D" parent="." unique_id=1711096838]
+[node name="Players" type="Node2D" parent="." unique_id=1711096838]
 
 [node name="GameManager" parent="." unique_id=244391308 instance=ExtResource("2_0xm2m")]
 

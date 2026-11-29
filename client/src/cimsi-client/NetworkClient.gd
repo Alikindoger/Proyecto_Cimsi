@@ -23,8 +23,10 @@ var gameManager : GameManager = null
 # Función que se ejecuta cuando se quiere conectar con el servidor
 func connection() -> void:
 	print("Conectandose a " + server_url)
-
- 	# Si la conexión no es exitosa, se detiene el proceso del juego
+	
+	
+	
+	# Si la conexión no es exitosa, se detiene el proceso del juego
 	var err = socket.connect_to_url(server_url)
 	set_process(true)
 
@@ -52,6 +54,10 @@ func _process(delta: float) -> void:
 			is_connected = true
 			var aux = PackedByteArray()
 			print("Conectado al servidor existosamente")
+			var message : Dictionary=  {}
+			message["TYPE"] = "CONNECTION_INFO" # mandar token de sesion al servidor
+			message["TOKEN"] = SessionManager.token
+			socket.send(JSON.stringify(message).to_utf8_buffer())
 		
 		if time_accumulator >= TICK_TIME:
 			time_accumulator -= TICK_TIME
@@ -75,7 +81,7 @@ func _process(delta: float) -> void:
 # Realiza acciones dependiendo de los protocolos que le lleguen desde el servidor
 func _handle_server_message(json_string : String):
 	var data = JSON.parse_string(json_string)
-
+	
 	if data == null:
 		print("Error parseando")
 		return
@@ -84,20 +90,18 @@ func _handle_server_message(json_string : String):
 		"INIT": # te metes, te manda TU información
 			my_player_id = str(data.get("ID"))
 			print("["+ my_player_id.substr(0,3) + "]"+ "Mi ID es:" + str(data.get("ID")))
-			gameManager.add_player(my_player_id,true)
-			# mandar las posiciones de otros jugadores	
+			gameManager.add_player(data,true) # creamos nuestro jugador en nuestra posicion
 			# mapa estamos 
-			# nuestra posicion
-		"PLAYER_RESET": # Te manda información sobre un jugador que se acba de conectar
+		"PLAYER_RESET": # Te manda información sobre un jugador que se acaba de conectar
 			print("["+ my_player_id.substr(0,3) + "]"+"Jugador conectado con id" + str(data.get("ID"))) 
-			gameManager.add_player(str(data.get("ID")),false) # llama a la funcion para crear el personaje
+			gameManager.add_player(data,false) # llama a la funcion para crear el personaje remoto
 
 			#manda informacion del resto de jugadores conectados al iniciar la conexion
 		
 		#cuando te metes, te informa de los demas
 
 		"PLAYER_MOVED": # Te manda la información sobre la posición en la que se encuentran el resto de jugadores (por implementar)
-			pass
+			gameManager.player_moved(data)
 			
 		"DISCONNECT": # Te dice cuando un jugador se desconecta 
 			print("["+ my_player_id.substr(0,3) + "] Jugador desconectado con ID: " + str(data.get("ID")))

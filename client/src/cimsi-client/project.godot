@@ -17,6 +17,7 @@ config/icon="res://icon.svg"
 [autoload]
 
 NetworkClient="*uid://bhlph2m0lb63e"
+SessionManager="*uid://cqqxtcrg2c5ow"
 
 [display]
 
