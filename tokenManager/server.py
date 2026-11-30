@@ -16,13 +16,13 @@ TOKEN_JUGANDO = 7776000 # 3 MESES DE TOKEN MIENTRAS ESTÉ EN PARTIDA
 
 REDIS_HOST = os.getenv("REDIS_HOST", "redis") # VALOR DE LA V.E O "redis" SI NO LO ENCUENTRA (NOMBRE SERVICIO)
 REDIS_PORT = int(os.getenv("REDIS_PORT", 6379)) # VALOR DE LA V.E O EL PUERTO 6379 SI NO LO ENCUENTRA
-REDIS_PASSWORD = os.environ["REDIS_PASSWORD"]
+REDIS_PASSWORD = os.getenv("REDIS_PASSWORD") # VALOR DE LA V.E O None SI NO LO ENCUENTRA
 
 POSTGRES_HOST = os.getenv("POSTGRES_HOST", "postgres") # VALOR DE LA V.E O "postgres" SI NO LO ENCUENTRA (NOMBRE SERVICIO)
 POSTGRES_PORT = int(os.getenv("POSTGRES_PORT", 5432)) # VALOR DE LA V.E O EL PUERTO 5432 SI NO LO ENCUENTRA
 POSTGRES_DB = os.getenv("POSTGRES_DB", "cimsi_game") # VALOR DE LA V.E O "cimsi_game" SI NO LO ENCUENTRA
 POSTGRES_USER = os.getenv("POSTGRES_USER", "cimsi_user") # VALOR DE LA V.E O "cimsi_user" SI NO LO ENCUENTRA
-POSTGRES_PASSWORD = os.environ["POSTGRES_PASSWORD"]
+POSTGRES_PASSWORD = os.getenv("POSTGRES_PASSWORD") # VALOR DE LA V.E O None SI NO LO ENCUENTRA
 
 cliente_redis = redis.Redis( # VARIABLE QUE USAMOS PARA INTERACTUAR CON REDIS PARA LA GESTION DE SESIONES
     host=REDIS_HOST, 
@@ -56,15 +56,15 @@ async def validate_user_token(token):
 def generate_new_token(user_name):
     return f"token_{user_name}_{secrets.token_urlsafe(32)}"
 
-
-# FUNCIÓN CORE QUE SE ENCARGA DE TODA LA LÓGICA DE TOKEN MANAGER
+# FUNCIÓN PARA ESPERAR A QUE EL CLIENTE CIERRE EL SOCKET TRAS ENVIAR LA RESPUESTA
 async def cerrar_tras_respuesta(websocket):
     try:
-        await asyncio.wait_for(websocket.wait_closed(), timeout=3)
+        await asyncio.wait_for(websocket.wait_closed(), timeout=1)
     except TimeoutError:
         await websocket.close()
 
 
+# FUNCIÓN CORE QUE SE ENCARGA DE TODA LA LÓGICA DE TOKEN MANAGER
 async def manage_connections(websocket):
     try:
         mensaje_inicial = await websocket.recv() # SE ESPERA AL MENSAJE A EVALUAR (ACTIVANDO SU RESPECTIVO PROTOCOLO)
@@ -81,6 +81,7 @@ async def manage_connections(websocket):
             user_name = data_in.get("NAME")
             password = data_in.get("PASSWORD")
             email = data_in.get("EMAIL") # (OPCIONAL)
+            email = email.strip() if isinstance(email, str) and email.strip() else None
 
             if not user_name or not isinstance(user_name, str) or not password or not isinstance(password, str):
                 await websocket.send(json.dumps({"TYPE": "ERROR", "MESSAGE": "Datos inválidos"}))
@@ -253,5 +254,4 @@ async def main():
 
 
 if __name__ == "__main__":
-    asyncio.run(main())
     asyncio.run(main())
