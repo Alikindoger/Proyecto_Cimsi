@@ -2,6 +2,7 @@ import asyncio
 import websockets
 import json
 import os
+import argparse
 from websockets.exceptions import ConnectionClosed
 
 # Parametros provisionales que se cambiarán cuando se despligue en la máquina
@@ -12,6 +13,38 @@ port = 8081
 connected_players = []
 
 player_position = {}
+
+def configure(): # Extrae los parametros del comando de inicio del servidor
+    
+    parser = argparse.ArgumentParser(description="Servidor WebSocket para un mundo de juego.")
+    parser.add_argument("--host", type=str, help="Dirección IP del servidor")
+    parser.add_argument("--port", type=int, help="Puerto del servidor")
+    parser.add_argument("--world", type=str, help="Identificador o nombre del mundo")
+    
+    args = parser.parse_args()
+
+
+    host = args.host or os.getenv("GAME_HOST") # O leemos el argumento dado o si es nulo lo obtenemos del SO.
+    if not host:
+        host = input("Introduce la IP del servidor [127.0.0.1]: ").strip() or "127.0.0.1" # Se pide una IP o se deja por defecto en local
+
+    port = args.port
+    if not port:
+        env_port = os.getenv("GAME_PORT")
+        if env_port:
+            port = int(env_port)
+        else:
+            port = int(input("Introduce el puerto del servidor [8081]: ").strip()) == 0 or 8081  # Se pide un puerto o se deja por defecto en 8081
+
+    world_id = args.world or os.getenv("GAME_WORLD") # O leemos el argumento dado o si es nulo lo obtenemos del SO.
+    if not world_id:
+        world_id = input("Introduce el nombre/ID del mundo [mundo_1]: ").strip() or "mundo_1" # Se pide un nombre de mundo o se deja en un mundo por defecto.
+
+    return host, port, world_id # Devolvemos las variables
+
+
+ip, port, WORLD_ID = configure()
+
 
 # Protocolo de inicio para que los usuarios que se conectan reciban la información sobre el servidor
 async def init(webs):
@@ -73,8 +106,26 @@ async def verify_connection(data,ws):
 
 
 async def verify_token(token):
-    #TO-DO: conectar al servidor de verificacion de tokens
-    pass
+        url = os.getenv("TOKEN_MANAGER_URL", "ws://192.168.1.12:XXXX") # TODO no sabemos
+
+        try:
+            async with websockets.connect(url) as cliente: # Creamos la conexion con el tokenManager y le enviamos el token a validar
+                    message = {}
+                    message["ACTION"] = "PLAYER_RESET" 
+                    message["TOKEN"] = token 
+
+                    await cliente.send(json.dumps(message)) 
+
+                    respuesta = json.loads(await asyncio.wait_for(cliente.recv())) # Pasa JSON a python DICT
+
+        except (OSError):
+            print("No se pudo validar la sesión con Token Manager")
+            return False
+
+        return (
+            respuesta.get("TYPE") == "token_valido"
+            and respuesta.get("VALID")
+        )
 
 # Protocolo para cuando se desconecta un usuario
 async def disconnect(ws):
@@ -102,6 +153,13 @@ async def broadcast(message, avoid_ws=None):
 async def handler(websocket):
 
     print("¡Cliente conectado!")
+
+    connection_info = await asyncio.wait_for(websocket.recv()) #esperamos el primer mensaje del cliente
+    if not await verify_connection(json.loads(connection_info), websocket):
+        await websocket.close() # cerramos conexion si no se verifica
+        return
+    # si verdadero, iniciamos la conexión al servidor
+
     connected_players.append(websocket)
 
     try:
@@ -109,12 +167,9 @@ async def handler(websocket):
         await player_reset(websocket)
 
         async for msg in websocket:
-            data = json.loads(msg)
+            data = json.loads(msg) # Pasa JSON a python DICT
 
             match data["TYPE"]:
-                case "CONNECTION_INFO":
-                    await verify_connection()
-
                 case "PLAYER_MOVE":
                    await handle_player_move(websocket, data) 
 

@@ -14,8 +14,6 @@ var socket := WebSocketPeer.new()
 var my_player_id : String
 var my_player_node 
 
-# Indica si el usuario está conectado
-var is_connected : bool = false
 
 # Manejador de todo lo que aparece en el juego
 var gameManager : GameManager = null
@@ -40,6 +38,7 @@ const TICKS_PER_SECOND: int = 20
 const TICK_TIME: float = 1.0 / TICKS_PER_SECOND
 
 var time_accumulator: float = 0.0
+var first_msg = true
 
 # Función que se ejecuta constantemente 
 func _process(delta: float) -> void:
@@ -50,14 +49,13 @@ func _process(delta: float) -> void:
 
 	# Si la conexión está abierta se mantiene intercambiando paquetes con el servidor, cuando se cierra, termina el proceso del juego
 	if state == WebSocketPeer.STATE_OPEN:
-		if not is_connected:
-			is_connected = true
-			var aux = PackedByteArray()
-			print("Conectado al servidor existosamente")
+		if first_msg:
+			print("Mandando conexion de inicio")
 			var message : Dictionary=  {}
 			message["TYPE"] = "CONNECTION_INFO" # mandar token de sesion al servidor
 			message["TOKEN"] = SessionManager.token
 			socket.send(JSON.stringify(message).to_utf8_buffer())
+			first_msg = false
 		
 		if time_accumulator >= TICK_TIME:
 			time_accumulator -= TICK_TIME
@@ -75,7 +73,6 @@ func _process(delta: float) -> void:
 		var code = socket.get_close_code()
 		var reason = socket.get_close_reason()
 		print("Conexion cerrada (" + str(code) + ": " + reason + " )")
-		is_connected = false
 		set_process(false)
 
 # Realiza acciones dependiendo de los protocolos que le lleguen desde el servidor

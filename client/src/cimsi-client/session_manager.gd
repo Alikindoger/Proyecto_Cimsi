@@ -111,10 +111,14 @@ func signin(username : String, password : String,email):
 	
 	
 
-func singout():
-	pass
+func logout():
+	var message : Dictionary=  {}
+	message["ACTION"] = "cerrar_sesion"
+	message["TOKEN"] = token
+	socket.send(JSON.stringify(message).to_utf8_buffer())
 	
-
+	
+	
 func check_session() -> Array[Variant]:
 	var message : Dictionary=  {}
 	message["ACTION"] = "validar_token"

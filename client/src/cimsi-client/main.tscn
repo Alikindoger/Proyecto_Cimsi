@@ -10,17 +10,46 @@ metadata/scene_file_path = "res://main.tscn"
 [node name="Camera2D" type="Camera2D" parent="." unique_id=2016863825]
 zoom = Vector2(4, 4)
 
-[node name="Button" type="Button" parent="." unique_id=240994762]
-offset_left = 93.00001
-offset_top = -72.0
-offset_right = 165.0
-offset_bottom = -41.0
-scale = Vector2(0.6349195, 0.548386)
-text = "Connect"
-script = ExtResource("2_h2yge")
-
 [node name="Players" type="Node2D" parent="." unique_id=1711096838]
 
 [node name="GameManager" parent="." unique_id=244391308 instance=ExtResource("2_0xm2m")]
 
-[connection signal="button_down" from="Button" to="Button" method="_on_button_down"]
+[node name="Control" type="Control" parent="." unique_id=4196685]
+layout_mode = 3
+anchors_preset = 15
+anchor_right = 1.0
+anchor_bottom = 1.0
+offset_left = 57.0
+offset_top = -78.0
+offset_right = 57.0
+offset_bottom = -78.0
+grow_horizontal = 2
+grow_vertical = 2
+
+[node name="PanelContainer" type="PanelContainer" parent="Control" unique_id=568704692]
+layout_mode = 0
+offset_right = 83.0
+offset_bottom = 69.0
+
+[node name="Panel" type="Panel" parent="Control/PanelContainer" unique_id=1818975689]
+layout_mode = 2
+
+[node name="Connect" type="Button" parent="Control/PanelContainer/Panel" unique_id=240994762]
+layout_mode = 0
+offset_left = 6.0
+offset_top = 5.0
+offset_right = 78.0
+offset_bottom = 36.0
+text = "Connect"
+script = ExtResource("2_h2yge")
+
+[node name="LogOut" type="Button" parent="Control/PanelContainer/Panel" unique_id=1721978143]
+layout_mode = 0
+offset_left = 5.0
+offset_top = 35.0
+offset_right = 77.0
+offset_bottom = 66.0
+text = "LogOut"
+
+[connection signal="button_down" from="Control/PanelContainer/Panel/Connect" to="Control/PanelContainer/Panel/Connect" method="_on_button_down"]
+[connection signal="pressed" from="Control/PanelContainer/Panel/LogOut" to="Control/PanelContainer/Panel/Connect" method="_on_log_out_pressed"]
