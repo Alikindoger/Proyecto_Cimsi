@@ -1,7 +1,7 @@
 extends Node
 
 # Valor provisional de la url del servidor hasta su despliegue
-@export var server_url : String = "ws://127.0.0.1:18081/"
+@export var server_url : String = "ws://127.0.0.1:8081"
 
 # Parámetros iniciales necesarios para el intercambio de datos en la conexión
 # Escena en la que se encuentras todo el apartado gráfico

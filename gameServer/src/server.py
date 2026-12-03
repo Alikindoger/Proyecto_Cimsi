@@ -2,7 +2,7 @@ import asyncio
 import websockets
 import json
 import os
-from websockets.exceptions import ConnectionClosed, WebSocketException
+from websockets.exceptions import ConnectionClosed
 
 # Parametros provisionales que se cambiarán cuando se despligue en la máquina
 ip = os.getenv("GAME_HOST", "127.0.0.1")
@@ -56,43 +56,29 @@ async def player_reset(ws):
 
     await broadcast(message,ws)
 
-async def verify_connection(data, ws):
-    if not isinstance(data, dict) or data.get("TYPE") != "CONNECTION_INFO":
-        return False
-    if not await verify_token(data.get("TOKEN")):
-        return False
+async def verify_connection(data,ws):
+        
+    #comprobación token (por implementar)
 
-    connected_players.append(ws)
-    player_position[ws] = (0.0, 0.0)
-    await init(ws)
-    await player_reset(ws)
-    return True
+    if (await verify_token(data["TOKEN"])):
+
+        # Se guarda la conexión entrante si el token es correcto
+        connected_players.append(ws)
+        player_position[ws] = (0.0,0.0) # posicion de inicio (cambiar con redis)
+        #envia toda al información a los 
+        await init(ws)
+        await player_reset(ws)
+    else:
+        print("Token invalido") # TO-DO: Protocolo conexion invalida
 
 
 async def verify_token(token):
-    if not isinstance(token, str) or not token:
-        return False
-
-    url = os.getenv("TOKEN_MANAGER_URL", "ws://token-manager:8765")
-    try:
-        async with websockets.connect(url, open_timeout=5, close_timeout=2) as cliente:
-            await cliente.send(json.dumps({"ACTION": "validar_token", "TOKEN": token}))
-            respuesta = json.loads(await asyncio.wait_for(cliente.recv(), timeout=5))
-    except (OSError, TimeoutError, ValueError, WebSocketException):
-        print("No se pudo validar la sesión con Token Manager")
-        return False
-
-    return (
-        isinstance(respuesta, dict)
-        and respuesta.get("TYPE") == "token_valido"
-        and respuesta.get("VALID") is True
-    )
-
+    #TO-DO: conectar al servidor de verificacion de tokens
+    pass
 
 # Protocolo para cuando se desconecta un usuario
 async def disconnect(ws):
     connected_players.remove(ws)
-    player_position.pop(ws, None)
     message = {}
     message["TYPE"] = "DISCONNECT"
     message["ID"] = ws.id.int
@@ -114,27 +100,29 @@ async def broadcast(message, avoid_ws=None):
 
 # Función que realiza todos los protocolos necesarios al conectarse un usuario
 async def handler(websocket):
+
+    print("¡Cliente conectado!")
+    connected_players.append(websocket)
+
     try:
-        primer_mensaje = await asyncio.wait_for(websocket.recv(), timeout=10)
-        if not await verify_connection(json.loads(primer_mensaje), websocket):
-            await websocket.close(code=1008, reason="Sesion no valida")
-            return
+        await init(websocket)
+        await player_reset(websocket)
 
-        async for mensaje in websocket:
-            datos = json.loads(mensaje)
-            if isinstance(datos, dict) and datos.get("TYPE") == "PLAYER_MOVE":
-                await handle_player_move(websocket, datos)
-    except ConnectionClosed:
-        pass
-    except TimeoutError:
-        await websocket.close(code=1008, reason="Sesion no recibida")
-    except (ValueError, KeyError, TypeError):
-        await websocket.close(code=1007, reason="Mensaje no valido")
-    finally:
-        if websocket in connected_players:
+        async for msg in websocket:
+            data = json.loads(msg)
+
+            match data["TYPE"]:
+                case "CONNECTION_INFO":
+                    await verify_connection()
+
+                case "PLAYER_MOVE":
+                   await handle_player_move(websocket, data) 
+
+    except websockets.ConnectionClosed:
+            print(msg)
+
             await disconnect(websocket)
-
-
+        
 async def main():
     print("Servidor escuchando")
     async with websockets.serve(handler, ip, port): # Abre la conexión con el cliente
@@ -142,4 +130,3 @@ async def main():
 
 if __name__ == "__main__":
     asyncio.run(main())
-

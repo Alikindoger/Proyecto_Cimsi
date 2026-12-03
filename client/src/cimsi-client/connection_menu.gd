@@ -1,44 +1,39 @@
 extends Control
 
-const ESCENA_JUEGO := "res://main.tscn"
 
-@onready var username_field: LineEdit = $PanelContainer/VBoxContainer/VBoxContainer/Username
-@onready var password_field: LineEdit = $PanelContainer/VBoxContainer/VBoxContainer/Password
-@onready var email_field: LineEdit = $PanelContainer/VBoxContainer/VBoxContainer/Email
+@onready var scene_to_load = "res://main.tscn"
 
-var autenticando := false
+@onready var username_field = $PanelContainer/VBoxContainer/VBoxContainer/Username
+@onready var password_field = $PanelContainer/VBoxContainer/VBoxContainer/Password
+@onready var email_field = $PanelContainer/VBoxContainer/VBoxContainer/Email
 
+var username = ""
 
 func _ready() -> void:
-    var respuesta := await SessionManager.check_session()
-    if respuesta[0]:
-        get_tree().call_deferred("change_scene_to_file", ESCENA_JUEGO)
+	await SessionManager.connection()
+	var respuesta : Array[Variant] = await SessionManager.check_session()
+	if respuesta[0] == true:
+		get_tree().change_scene_to_file(scene_to_load)
+		username = respuesta[1]
+		#cargamos el mundo
+	
 
 
 func _on_log_in_button_up() -> void:
-    await _autenticar(false)
+	if username_field != "" && password_field != "":
+		print("Los campos estan vacios")
+	else:
+		if await SessionManager.login(username_field.text,password_field.text):
+			get_tree().change_scene_to_file(scene_to_load)
+		else:
+			print("Fallo inicio de sesión")
 
 
 func _on_sign_in_button_up() -> void:
-    await _autenticar(true)
-
-
-func _autenticar(registrar: bool) -> void:
-    if autenticando:
-        return
-    var usuario := username_field.text.strip_edges()
-    var clave := password_field.text
-    if usuario.is_empty() or clave.is_empty():
-        print("Introduce el usuario y la contraseña")
-        return
-
-    autenticando = true
-    var exito: bool
-    if registrar:
-        exito = await SessionManager.signin(usuario, clave, email_field.text.strip_edges())
-    else:
-        exito = await SessionManager.login(usuario, clave)
-    autenticando = false
-
-    if exito:
-        get_tree().change_scene_to_file(ESCENA_JUEGO)
+	if username_field != "" && password_field != "":
+		print("Los campos estan vacios")
+	else:
+		if await SessionManager.signin(username_field.text,password_field.text,email_field.text):
+			get_tree().change_scene_to_file(scene_to_load)
+		else:
+			print("Fallo registro")
