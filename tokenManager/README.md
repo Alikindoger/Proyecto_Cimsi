@@ -38,48 +38,48 @@ En esta sección, se procede a explicar detalladamente los distintos protocolos 
 
 ### `registro`
 Este protocolo se encarga de registrar un usuario nuevo en PostgreSQL. Para ello sigue los siguientes pasos:
-1. En primer lugar, se recoge el nombre de usuario introducido, su contraseña y un correo electrónico de manera opcional, para luego comprobar si este nombre existe en la base de datos persistente de PostgreSQL. Si ya existe el nombre o el correo electrónico en la base de datos, si no se ha mandado contraseña, no es válida esa contraseña, no se ha mandado nombre de usuario o no es válido ese nombre, se mandará un mensaje de error y cerrará la conexión.
-2. Una vez se compruebe que no existe el nombre de usuario en la base de datos persistente, se genera un token nuevo de sesión y se guarda en Redis con una duración de 15 minutos.
-3. Una vez generado el token, le enviamos al cliente su token y otros datos.
+- **Paso 1:** En primer lugar, se recoge el nombre de usuario introducido, su contraseña y un correo electrónico de manera opcional, para luego comprobar si este nombre existe en la base de datos persistente de PostgreSQL. Si ya existe el nombre o el correo electrónico en la base de datos, si no se ha mandado contraseña, no es válida esa contraseña, no se ha mandado nombre de usuario o no es válido ese nombre, se mandará un mensaje de error y cerrará la conexión.
+- **Paso 2:** Una vez se compruebe que no existe el nombre de usuario en la base de datos persistente, se genera un token nuevo de sesión y se guarda en Redis con una duración de 15 minutos.
+- **Paso 3:** Una vez generado el token, le enviamos al cliente su token y otros datos.
 
 ### `iniciar_sesion`
 Este protocolo se encarga del manejo de inicio de sesión del juego. Para ello se sigue el siguiente flujo de datos:
 
 El protocolo primero recibe los datos del cliente y según lo que se haya recibido, hay 2 casos de inicio de sesión:
 
-* **CASO A --> INICIO DE SESIÓN CON TOKEN:**
-  En el caso de que se haya recibido únicamente un token de sesión se debe seguir el siguiente esquema:
-  1. Comprobamos si Redis contiene el token que nos ha llegado desde el cliente.
-  2A. Si sí existe, actualizamos el contador de caducidad del token en Redis y mandamos de vuelta un mensaje de inicio de sesión correcto, el token facilitado y el nombre de usuario del token.
-  2B. Si no existe, mandamos un mensaje de error indicando que el token ha caducado.
+#### CASO A: INICIO DE SESIÓN CON TOKEN
+En el caso de que se haya recibido únicamente un token de sesión se debe seguir el siguiente esquema:
+- **Paso 1:** Comprobamos si Redis contiene el token que nos ha llegado desde el cliente.
+  - **2A:** Si sí existe, actualizamos el contador de caducidad del token en Redis y mandamos de vuelta un mensaje de inicio de sesión correcto, el token facilitado y el nombre de usuario del token.
+  - **2B:** Si no existe, mandamos un mensaje de error indicando que el token ha caducado.
 
-* **CASO B --> INICIO DE SESIÓN SIN TOKEN:**
-  En el otro caso de que se reciba el nombre de usuario y su contraseña, debemos realizar lo siguiente:
-  1. Buscamos en la base de datos persistente si el nombre de usuario existe, si no existe o la contraseña es incorrecta enviamos un mensaje de error indicando que las credenciales son incorrectas.
-  2. Si sí existe, actualizamos en la base de datos persistente la última fecha de inicio de sesión (para facilitar manejo de posibles errores)
-  3. Revisamos si el usuario tenía un token válido en Redis.
-  4A. Si sí tenía uno, actualizamos su fecha de caducidad a 1 día y lo devolvemos en un mensaje de inicio de sesión satisfactorio junto con el nombre de usuario.
-  4B. Si no tenía un token, generamos uno nuevo, lo guardamos en Redis con una caducidad de 1 día y lo devolvemos en un mensaje de inicio de sesión satisfactorio junto con el nombre de usuario.
+#### CASO B: INICIO DE SESIÓN SIN TOKEN
+En el otro caso de que se reciba el nombre de usuario y su contraseña, debemos realizar lo siguiente:
+- **Paso 1:** Buscamos en la base de datos persistente si el nombre de usuario existe, si no existe o la contraseña es incorrecta enviamos un mensaje de error indicando que las credenciales son incorrectas.
+- **Paso 2:** Si sí existe, actualizamos en la base de datos persistente la última fecha de inicio de sesión (para facilitar manejo de posibles errores).
+- **Paso 3:** Revisamos si el usuario tenía un token válido en Redis.
+  - **4A:** Si sí tenía uno, actualizamos su fecha de caducidad a 1 día y lo devolvemos en un mensaje de inicio de sesión satisfactorio junto con el nombre de usuario.
+  - **4B:** Si no tenía un token, generamos uno nuevo, lo guardamos en Redis con una caducidad de 1 día y lo devolvemos en un mensaje de inicio de sesión satisfactorio junto con el nombre de usuario.
 
 > En el caso que no se reciba token, nombre de usuario o contraseña o estos no sean válidos, se mandará un mensaje de error indicando que los datos de inicio de sesión son incorrectos.
 
 ### `validar_token`
 Este protocolo se encarga de revisar si un token es válido. Este protocolo está pensado para que el servidor de juegos pueda revisar siempre que quiera la veracidad del token que le da un usuario, para realizar tal acción correctamente se hace lo siguiente:
-1. Primero, recibe el token que le da el servidor de juegos para luego revisar en Redis si existe un jugador con ese token.
-2A. Si no existe un jugador, enviará un mensaje de error que indicará que el token es erróneo o caducó.
-2B. Si existe un jugador, mandará de vuelta que tal token es válido y el nombre de usuario del token (para que el servidor de juegos pueda verificar que se trata del mismo jugador).
+- **Paso 1:** Primero, recibe el token que le da el servidor de juegos para luego revisar en Redis si existe un jugador con ese token.
+  - **2A:** Si no existe un jugador, enviará un mensaje de error que indicará que el token es erróneo o caducó.
+  - **2B:** Si existe un jugador, mandará de vuelta que tal token es válido y el nombre de usuario del token (para que el servidor de juegos pueda verificar que se trata del mismo jugador).
 
 ### `jugar`
 Este protocolo se encarga de permitir el acceso al juego en sí. Realiza lo siguiente:
-1. Recibe el token de sesión y comprobamos si es válido.
-2A. Si el token es válido, actualizamos su tiempo de caducidad a 3 meses, y enviamos de vuelta un mensaje de que todo salió bien.
-2B. Si el token es inválido o caducado, envía de vuelta un mensaje de error.
+- **Paso 1:** Recibe el token de sesión y comprobamos si es válido.
+  - **2A:** Si el token es válido, actualizamos su tiempo de caducidad a 3 meses, y enviamos de vuelta un mensaje de que todo salió bien.
+  - **2B:** Si el token es inválido o caducado, envía de vuelta un mensaje de error.
 
 ### `cerrar_sesion`
 Este protocolo se encarga del manejo de cierre de sesión. Realiza las siguientes acciones:
-1. Recibimos el token para comprobar si es válido.
-2A. Si el token es válido, actualizamos su tiempo de caducidad a un día y enviamos un mensaje de éxito.
-2B. Si el token no es válido, no se hace nada.
+- **Paso 1:** Recibimos el token para comprobar si es válido.
+  - **2A:** Si el token es válido, actualizamos su tiempo de caducidad a un día y enviamos un mensaje de éxito.
+  - **2B:** Si el token no es válido, no se hace nada.
 
 > Si se intenta realizar alguna acción distinta a las mencionadas en este apartado, se mandará un mensaje de acción no reconocida.
 
