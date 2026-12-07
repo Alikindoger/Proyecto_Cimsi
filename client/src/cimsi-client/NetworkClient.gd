@@ -117,3 +117,9 @@ func player_move(position: Vector2):
 	message["X"] = position.x
 	message["Y"] = position.y
 	socket.send(JSON.stringify(message).to_utf8_buffer())
+
+func change_world(nw: String):
+	var message : Dictionary=  {}
+	message["TYPE"] = "CHANGE_WORLD"
+	message["WORLD"] = nw
+	socket.send(JSON.stringify(message).to_utf8_buffer())

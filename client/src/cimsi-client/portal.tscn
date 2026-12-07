@@ -1,0 +1,21 @@
+[gd_scene format=3 uid="uid://btjflvtqktp6n"]
+
+[ext_resource type="Texture2D" uid="uid://gt24eme4td6x" path="res://icon.svg" id="1_0r486"]
+[ext_resource type="Script" uid="uid://cij72ds3kkoch" path="res://portal.gd" id="1_ef3v5"]
+
+[sub_resource type="RectangleShape2D" id="RectangleShape2D_4evaa"]
+size = Vector2(123.905, 125)
+
+[node name="Node2D" type="Node2D" unique_id=1241300519]
+script = ExtResource("1_ef3v5")
+
+[node name="Sprite2D" type="Sprite2D" parent="." unique_id=835181331]
+texture = ExtResource("1_0r486")
+
+[node name="Area2D" type="Area2D" parent="." unique_id=906795659]
+
+[node name="CollisionShape2D" type="CollisionShape2D" parent="Area2D" unique_id=1761510541]
+position = Vector2(0, -0.5)
+shape = SubResource("RectangleShape2D_4evaa")
+
+[connection signal="body_entered" from="Area2D" to="." method="_on_area_2d_body_entered"]

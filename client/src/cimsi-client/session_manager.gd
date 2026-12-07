@@ -2,7 +2,7 @@ class_name Session
 
 extends Node
 
-@export var server_url : String = "ws://127.0.0.1:8081"
+@export var tk_manager_url : String = "ws://cimsi-token_token-manager:8765"
 var socket := WebSocketPeer.new()
 var is_connected : bool = false
 
@@ -10,11 +10,10 @@ var token = ""
 var user_name = ""
 
 func connection():
-	print("Conectandose a " + server_url)
+	print("Conectandose a " + tk_manager_url)
 	# Si la conexión no es exitosa, se detiene el proceso del juego
-	var err = socket.connect_to_url(server_url)
-	set_process(true)
-
+	var err = socket.connect_to_url(tk_manager_url)
+	set_process(true) # Hace que connection se siga ejecutando
 	if err != OK:
 		print("No se ha podido conectar")
 		set_process(false)
@@ -53,16 +52,25 @@ func _process(delta: float) -> void:
 		is_connected = false
 		set_process(false)
 
-func wait_message():
-	socket.poll()
-	
-	var state = socket.get_ready_state()
+func wait_message(timeout_seg := 5.0) -> String: # Si no recibe conexión en 5 segundos, 
+	var tiempo := 0.0
+	while tiempo < timeout_seg:
+		socket.poll()
+		var state := socket.get_ready_state()
 
-	if state == WebSocketPeer.STATE_OPEN:
-		while socket.get_available_packet_count() > 0:
-			var packet = socket.get_packet()
-			var text_data = packet.get_string_from_utf8()
-			return text_data
+		if state != WebSocketPeer.STATE_OPEN:
+			push_warning("WebSocket cerrado o no abierto durante wait_message(). Estado: %s" % state)
+			return ""
+
+		if socket.get_available_packet_count() > 0:
+			var packet := socket.get_packet()
+			return packet.get_string_from_utf8()
+
+		await get_tree().process_frame
+		tiempo += get_process_delta_time()
+
+	push_warning("Timeout esperando respuesta del servidor WebSocket.")
+	return ""
 
 func _handle_server_message(json_string : String):
 	var data = JSON.parse_string(json_string)
@@ -99,17 +107,32 @@ func login(username : String , password : String):
 
 
 func signin(username : String, password : String,email):
-	var message : Dictionary=  {}
-
+	connection()
+	socket.poll() # Comprueba conexión abierta
+	if socket.get_ready_state() != WebSocketPeer.STATE_OPEN:
+		var reconectado := await esperar_conexion()
+		if not reconectado:
+			print("no reconectado")
+			return false
+	var message : Dictionary=  {} # Crea el mensaje
 	message["ACTION"] = "registro"
 	message["EMAIL"] = email
 	message["NAME"] = username
 	message["PASSWORD"] = password
 	socket.send(JSON.stringify(message).to_utf8_buffer())
-	var data = await wait_message()
-	return data[0]
+	var respuesta := await wait_message()
+	return respuesta != ""
 	
-	
+func esperar_conexion(timeout_seg := 5.0) -> bool:
+	var tiempo := 0.0
+	while socket.get_ready_state() == WebSocketPeer.STATE_CONNECTING:
+		socket.poll()
+		await get_tree().process_frame
+		tiempo += get_process_delta_time()
+		if tiempo >= timeout_seg:
+			push_warning("Timeout esperando a que el WebSocket abra la conexión.")
+			return false
+	return socket.get_ready_state() == WebSocketPeer.STATE_OPEN	
 
 func logout():
 	var message : Dictionary=  {}
@@ -120,6 +143,12 @@ func logout():
 	
 	
 func check_session() -> Array[Variant]:
+	socket.poll()
+	# Este if se encarga de asegurar que la conexión este abierta
+	if socket.get_ready_state() != WebSocketPeer.STATE_OPEN:
+		var conecto := await esperar_conexion()
+		if not conecto:
+			return [false, ""]
 	var message : Dictionary=  {}
 	message["ACTION"] = "validar_token"
 	socket.send(JSON.stringify(message).to_utf8_buffer())

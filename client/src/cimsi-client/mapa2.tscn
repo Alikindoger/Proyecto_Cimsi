@@ -1,0 +1,14 @@
+[gd_scene format=3 uid="uid://rn0ktusqi460"]
+
+[sub_resource type="Gradient" id="Gradient_604ni"]
+colors = PackedColorArray(0.6357466, 0.4302695, 0.1298315, 1, 0.63529414, 0.43137255, 0.12941177, 1)
+
+[sub_resource type="GradientTexture1D" id="GradientTexture1D_g8dl2"]
+gradient = SubResource("Gradient_604ni")
+
+[node name="Node2D" type="Node2D" unique_id=234399828]
+
+[node name="Sprite2D" type="Sprite2D" parent="." unique_id=744251218]
+position = Vector2(84800, 331.25)
+scale = Vector2(663.5, 663.5)
+texture = SubResource("GradientTexture1D_g8dl2")

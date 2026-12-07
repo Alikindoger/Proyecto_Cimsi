@@ -20,7 +20,7 @@ func _ready() -> void:
 
 
 func _on_log_in_button_up() -> void:
-	if username_field != "" && password_field != "":
+	if username_field.text == "" || password_field.text == "":
 		print("Los campos estan vacios")
 	else:
 		if await SessionManager.login(username_field.text,password_field.text):
@@ -30,7 +30,7 @@ func _on_log_in_button_up() -> void:
 
 
 func _on_sign_in_button_up() -> void:
-	if username_field != "" && password_field != "":
+	if username_field.text == "" || password_field.text == "":
 		print("Los campos estan vacios")
 	else:
 		if await SessionManager.signin(username_field.text,password_field.text,email_field.text):
