@@ -2,157 +2,160 @@ class_name Session
 
 extends Node
 
-@export var tk_manager_url : String = "ws://cimsi-token_token-manager:8765"
-var socket := WebSocketPeer.new()
-var is_connected : bool = false
+# En local (via NGINX): "ws://127.0.0.1:8081/tokens" (o directo si publicas el puerto: "ws://127.0.0.1:8765")
+# En el cluster Raspberry Pi (via NGINX en load-manager-1): "ws://192.168.1.13/tokens"
+@export var tk_manager_url : String = "ws://127.0.0.1:8081/tokens"
+@export var timeout_seg : float = 5.0
 
-var token = ""
-var user_name = ""
+var token : String = ""
+var user_name : String = ""
+var last_error : String = ""
 
-func connection():
-	print("Conectandose a " + tk_manager_url)
-	# Si la conexión no es exitosa, se detiene el proceso del juego
-	var err = socket.connect_to_url(tk_manager_url)
-	set_process(true) # Hace que connection se siga ejecutando
+
+# tokenManager usa 1 peticion -> 1 respuesta -> cierre de conexion,
+# asi que cada operacion abre un WebSocketPeer limpio y lo cierra al recibir respuesta.
+func _enviar_peticion(message : Dictionary, esperar_respuesta : bool = true) -> Dictionary:
+	var socket := WebSocketPeer.new()
+	print("Conectandose a TokenManager: " + tk_manager_url)
+	var err := socket.connect_to_url(tk_manager_url)
 	if err != OK:
-		print("No se ha podido conectar")
-		set_process(false)
-		return false
-	
-	return true
+		last_error = "No se ha podido iniciar conexion con TokenManager (" + str(err) + ")"
+		print(last_error)
+		return {"TYPE": "ERROR", "MESSAGE": last_error}
 
-func _process(delta: float) -> void:
-	socket.poll() # process packets
-	
-	var state = socket.get_ready_state()
-
-	# Si la conexión está abierta se mantiene intercambiando paquetes con el servidor, cuando se cierra, termina el proceso del juego
-	if state == WebSocketPeer.STATE_OPEN:
-		if not is_connected:
-			is_connected = true
-			var aux = PackedByteArray()
-			print("Conectado al servidor existosamente")
-			var message : Dictionary=  {}
-			message["TYPE"] = "CONNECTION_INFO" # mandar token de sesion al servidor
-			message["TOKEN"] = SessionManager.token
-			socket.send(JSON.stringify(message).to_utf8_buffer())
-
-		while socket.get_available_packet_count() > 0:
-			var packet = socket.get_packet()
-			var text_data = packet.get_string_from_utf8()
-			_handle_server_message(text_data) # parsear metodos del string a json
-	
-	elif state == WebSocketPeer.STATE_CLOSING:
-		pass
-	
-	elif state == WebSocketPeer.STATE_CLOSED:
-		var code = socket.get_close_code()
-		var reason = socket.get_close_reason()
-		print("Conexion cerrada (" + str(code) + ": " + reason + " )")
-		is_connected = false
-		set_process(false)
-
-func wait_message(timeout_seg := 5.0) -> String: # Si no recibe conexión en 5 segundos, 
 	var tiempo := 0.0
+	var enviado := false
+
 	while tiempo < timeout_seg:
 		socket.poll()
 		var state := socket.get_ready_state()
 
-		if state != WebSocketPeer.STATE_OPEN:
-			push_warning("WebSocket cerrado o no abierto durante wait_message(). Estado: %s" % state)
-			return ""
+		if state == WebSocketPeer.STATE_OPEN:
+			if not enviado:
+				socket.send_text(JSON.stringify(message))
+				enviado = true
+				if not esperar_respuesta:
+					socket.poll()
+					socket.close(1000, "OK")
+					return {"TYPE": "OK"}
 
-		if socket.get_available_packet_count() > 0:
-			var packet := socket.get_packet()
-			return packet.get_string_from_utf8()
+			if socket.get_available_packet_count() > 0:
+				var text_data := socket.get_packet().get_string_from_utf8()
+				socket.close(1000, "OK")
+				var parsed = JSON.parse_string(text_data)
+				if parsed is Dictionary:
+					return parsed
+				last_error = "Respuesta JSON invalida desde TokenManager"
+				print(last_error)
+				return {"TYPE": "ERROR", "MESSAGE": last_error}
+
+		elif state == WebSocketPeer.STATE_CLOSED:
+			if enviado and not esperar_respuesta:
+				return {"TYPE": "OK"}
+			var code := socket.get_close_code()
+			var reason := socket.get_close_reason()
+			last_error = "Conexion cerrada por TokenManager (" + str(code) + ": " + reason + ")"
+			print(last_error)
+			return {"TYPE": "ERROR", "MESSAGE": last_error}
 
 		await get_tree().process_frame
 		tiempo += get_process_delta_time()
 
-	push_warning("Timeout esperando respuesta del servidor WebSocket.")
-	return ""
+	socket.close(1000, "Timeout")
+	last_error = "Timeout esperando respuesta de TokenManager"
+	push_warning(last_error)
+	return {"TYPE": "ERROR", "MESSAGE": last_error}
 
-func _handle_server_message(json_string : String):
-	var data = JSON.parse_string(json_string)
-	
-	if data == null:
-		print("Error parseando")
-		return
-	match data.get("TYPE"): # type dice el tipo de json que llega
-		"sesion_valida":
-			user_name = data.get("NAME")
-			token = data.get("TOKEN")
-			return [true,data.get("MESSAGE")]
-		"ERROR":
-			return [false,data.get("MESSAGE")]
-		"token_valido":
-			pass #guardamos el nombre el usuario
+
+func _handle_server_message(data : Dictionary) -> Array:
+	match str(data.get("TYPE", "")):
+		"sesion_valida", "token_renovado":
+			user_name = str(data.get("NAME", user_name))
+			token = str(data.get("TOKEN", token))
+			last_error = ""
+			return [true, str(data.get("MESSAGE", "Sesion iniciada"))]
 		"registro":
-			user_name = data.get("NAME")
-			token = data.get("TOKEN")
-			return [true,"Registro completado con exito"]
+			user_name = str(data.get("NAME", user_name))
+			token = str(data.get("TOKEN", token))
+			last_error = ""
+			return [true, "Registro completado con exito"]
+		"token_valido":
+			var valid := bool(data.get("VALID", false))
+			if valid:
+				user_name = str(data.get("NAME", user_name))
+				last_error = ""
+			return [valid, user_name]
+		"sistema":
+			last_error = ""
+			return [true, str(data.get("MESSAGE", "OK"))]
+		"ERROR":
+			last_error = str(data.get("MESSAGE", "Error en TokenManager"))
+			return [false, last_error]
+		_:
+			last_error = "Respuesta desconocida de TokenManager"
+			return [false, last_error]
 
 
-func login(username : String , password : String):
-	var message : Dictionary=  {}
-	message["ACTION"] = "iniciar_sesion"
-	message["TOKEN"] = token
-	message["NAME"] = username
-	message["PASSWORD"] = password
-	socket.send(JSON.stringify(message).to_utf8_buffer())
-	var data = await wait_message()
-	print(data[1])
-	return data[0]
-	
+func login(username : String, password : String) -> bool:
+	var message : Dictionary = {
+		"ACTION": "iniciar_sesion",
+		"NAME": username,
+		"PASSWORD": password
+	}
+	var data := await _enviar_peticion(message)
+	var resultado := _handle_server_message(data)
+	print(resultado[1])
+	return bool(resultado[0])
 
 
-func signin(username : String, password : String,email):
-	connection()
-	socket.poll() # Comprueba conexión abierta
-	if socket.get_ready_state() != WebSocketPeer.STATE_OPEN:
-		var reconectado := await esperar_conexion()
-		if not reconectado:
-			print("no reconectado")
-			return false
-	var message : Dictionary=  {} # Crea el mensaje
-	message["ACTION"] = "registro"
-	message["EMAIL"] = email
-	message["NAME"] = username
-	message["PASSWORD"] = password
-	socket.send(JSON.stringify(message).to_utf8_buffer())
-	var respuesta := await wait_message()
-	return respuesta != ""
-	
-func esperar_conexion(timeout_seg := 5.0) -> bool:
-	var tiempo := 0.0
-	while socket.get_ready_state() == WebSocketPeer.STATE_CONNECTING:
-		socket.poll()
-		await get_tree().process_frame
-		tiempo += get_process_delta_time()
-		if tiempo >= timeout_seg:
-			push_warning("Timeout esperando a que el WebSocket abra la conexión.")
-			return false
-	return socket.get_ready_state() == WebSocketPeer.STATE_OPEN	
+func signin(username : String, password : String, email : String) -> bool:
+	var message : Dictionary = {
+		"ACTION": "registro",
+		"NAME": username,
+		"PASSWORD": password,
+		"EMAIL": email
+	}
+	var data := await _enviar_peticion(message)
+	var resultado := _handle_server_message(data)
+	print(resultado[1])
+	return bool(resultado[0])
 
-func logout():
-	var message : Dictionary=  {}
-	message["ACTION"] = "cerrar_sesion"
-	message["TOKEN"] = token
-	socket.send(JSON.stringify(message).to_utf8_buffer())
-	
-	
-	
+
+func jugar() -> bool:
+	if token == "":
+		return false
+	var message : Dictionary = {
+		"ACTION": "jugar",
+		"TOKEN": token
+	}
+	var data := await _enviar_peticion(message)
+	var resultado := _handle_server_message(data)
+	print(resultado[1])
+	return bool(resultado[0])
+
+
+func logout() -> void:
+	if token != "":
+		var message : Dictionary = {
+			"ACTION": "cerrar_sesion",
+			"TOKEN": token
+		}
+		await _enviar_peticion(message)
+	token = ""
+	user_name = ""
+
+
 func check_session() -> Array[Variant]:
-	socket.poll()
-	# Este if se encarga de asegurar que la conexión este abierta
-	if socket.get_ready_state() != WebSocketPeer.STATE_OPEN:
-		var conecto := await esperar_conexion()
-		if not conecto:
-			return [false, ""]
-	var message : Dictionary=  {}
-	message["ACTION"] = "validar_token"
-	socket.send(JSON.stringify(message).to_utf8_buffer())
-	var data = await wait_message()
-	var respuesta = [data.get("VALID"),data.get("NAME")]
-	_handle_server_message(data)
-	return respuesta
+	if token == "":
+		return [false, ""]
+	var message : Dictionary = {
+		"ACTION": "validar_token",
+		"TOKEN": token
+	}
+	var data := await _enviar_peticion(message)
+	var resultado := _handle_server_message(data)
+	if bool(resultado[0]):
+		return [true, user_name]
+	token = ""
+	user_name = ""
+	return [false, ""]

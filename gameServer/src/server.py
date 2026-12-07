@@ -34,7 +34,8 @@ def configure(): # Extrae los parametros del comando de inicio del servidor
         if env_port:
             port = int(env_port)
         else:
-            port = int(input("Introduce el puerto del servidor [8081]: ").strip()) == 0 or 8081  # Se pide un puerto o se deja por defecto en 8081
+            raw_port = input("Introduce el puerto del servidor [8081]: ").strip()
+            port = int(raw_port) if raw_port else 8081  # Se pide un puerto o se deja por defecto en 8081
 
     world_id = args.world or os.getenv("GAME_WORLD") # O leemos el argumento dado o si es nulo lo obtenemos del SO.
     if not world_id:
@@ -84,52 +85,55 @@ async def player_reset(ws):
     message = {}
     message["TYPE"] = "PLAYER_RESET"
     message["X"] = player_position[ws][0]
-    message["Y"] = player_position[ws][0]
+    message["Y"] = player_position[ws][1]
     message["ID"] = ws.id.int
 
     await broadcast(message,ws)
 
 async def verify_connection(data,ws):
-        
-    #comprobación token (por implementar)
+    if not isinstance(data, dict):
+        return False
 
-    if (await verify_token(data["TOKEN"])):
-
-        # Se guarda la conexión entrante si el token es correcto
-        connected_players.append(ws)
+    token = data.get("TOKEN")
+    if await verify_token(token):
         player_position[ws] = (0.0,0.0) # posicion de inicio (cambiar con redis)
-        #envia toda al información a los 
-        await init(ws)
-        await player_reset(ws)
+        return True
     else:
         print("Token invalido") # TO-DO: Protocolo conexion invalida
+        return False
 
 
 async def verify_token(token):
-        url = os.getenv("TOKEN_MANAGER_URL", "ws://192.168.1.12:XXXX") # TODO no sabemos
+    if not isinstance(token, str) or not token:
+        return False
 
-        try:
-            async with websockets.connect(url) as cliente: # Creamos la conexion con el tokenManager y le enviamos el token a validar
-                    message = {}
-                    message["ACTION"] = "PLAYER_RESET" 
-                    message["TOKEN"] = token 
+    url = os.getenv("TOKEN_MANAGER_URL", "ws://cimsi-token_token-manager:8765")
 
-                    await cliente.send(json.dumps(message)) 
+    try:
+        async with websockets.connect(url) as cliente: # Creamos la conexion con el tokenManager y le enviamos el token a validar
+            message = {
+                "ACTION": "validar_token",
+                "TOKEN": token
+            }
 
-                    respuesta = json.loads(await asyncio.wait_for(cliente.recv())) # Pasa JSON a python DICT
+            await cliente.send(json.dumps(message))
 
-        except (OSError):
-            print("No se pudo validar la sesión con Token Manager")
-            return False
+            respuesta = json.loads(await asyncio.wait_for(cliente.recv(), timeout=5.0)) # Pasa JSON a python DICT
 
-        return (
-            respuesta.get("TYPE") == "token_valido"
-            and respuesta.get("VALID")
-        )
+    except (OSError, asyncio.TimeoutError, ConnectionClosed, json.JSONDecodeError) as e:
+        print(f"No se pudo validar la sesión con Token Manager: {e}")
+        return False
+
+    return (
+        respuesta.get("TYPE") == "token_valido"
+        and respuesta.get("VALID") is True
+    )
 
 # Protocolo para cuando se desconecta un usuario
 async def disconnect(ws):
-    connected_players.remove(ws)
+    if ws in connected_players:
+        connected_players.remove(ws)
+    player_position.pop(ws, None)
     message = {}
     message["TYPE"] = "DISCONNECT"
     message["ID"] = ws.id.int
@@ -154,8 +158,14 @@ async def handler(websocket):
 
     print("¡Cliente conectado!")
 
-    connection_info = await asyncio.wait_for(websocket.recv()) #esperamos el primer mensaje del cliente
-    if not await verify_connection(json.loads(connection_info), websocket):
+    try:
+        connection_info = await asyncio.wait_for(websocket.recv(), timeout=10.0) # esperamos el primer mensaje del cliente
+        parsed_info = json.loads(connection_info)
+    except (asyncio.TimeoutError, ConnectionClosed, json.JSONDecodeError):
+        await websocket.close()
+        return
+
+    if not await verify_connection(parsed_info, websocket):
         await websocket.close() # cerramos conexion si no se verifica
         return
     # si verdadero, iniciamos la conexión al servidor
@@ -169,14 +179,14 @@ async def handler(websocket):
         async for msg in websocket:
             data = json.loads(msg) # Pasa JSON a python DICT
 
-            match data["TYPE"]:
+            match data.get("TYPE"):
                 case "PLAYER_MOVE":
-                   await handle_player_move(websocket, data) 
+                    await handle_player_move(websocket, data)
 
-    except websockets.ConnectionClosed:
-            print(msg)
-
-            await disconnect(websocket)
+    except ConnectionClosed:
+        pass
+    finally:
+        await disconnect(websocket)
         
 async def main():
     print("Servidor escuchando")
