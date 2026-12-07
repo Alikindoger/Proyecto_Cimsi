@@ -55,9 +55,9 @@ El protocolo primero recibe los datos del cliente y según lo que se haya recibi
 
 * **CASO B --> INICIO DE SESIÓN SIN TOKEN:**
   En el otro caso de que se reciba el nombre de usuario y su contraseña, debemos realizar lo siguiente:
-  1. Buscamos en la base de datos persistente si el nombre de usuario existe, si no existe o la contraseña es incorrecta enviamos un mensaje de error indicando que las credenciales son incorrectas.
-  2. Si sí existe, actualizamos en la base de datos persistente la última fecha de inicio de sesión (para facilitar manejo de posibles errores)
-  3. Revisamos si el usuario tenía un token válido en Redis.
+  **1.** Buscamos en la base de datos persistente si el nombre de usuario existe, si no existe o la contraseña es incorrecta enviamos un mensaje de error indicando que las credenciales son incorrectas.
+  **2.** Si sí existe, actualizamos en la base de datos persistente la última fecha de inicio de sesión (para facilitar manejo de posibles errores)
+  **3.** Revisamos si el usuario tenía un token válido en Redis.
      * **4A.** Si sí tenía uno, actualizamos su fecha de caducidad a 1 día y lo devolvemos en un mensaje de inicio de sesión satisfactorio junto con el nombre de usuario.
      * **4B.** Si no tenía un token, generamos uno nuevo, lo guardamos en Redis con una caducidad de 1 día y lo devolvemos en un mensaje de inicio de sesión satisfactorio junto con el nombre de usuario.
 
