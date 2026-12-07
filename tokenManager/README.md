@@ -50,36 +50,36 @@ El protocolo primero recibe los datos del cliente y según lo que se haya recibi
 * **CASO A --> INICIO DE SESIÓN CON TOKEN:**
   En el caso de que se haya recibido únicamente un token de sesión se debe seguir el siguiente esquema:
   1. Comprobamos si Redis contiene el token que nos ha llegado desde el cliente.
-     * **2A.** Si sí existe, actualizamos el contador de caducidad del token en Redis y mandamos de vuelta un mensaje de inicio de sesión correcto, el token facilitado y el nombre de usuario del token.
-     * **2B.** Si no existe, mandamos un mensaje de error indicando que el token ha caducado.
+  2A. Si sí existe, actualizamos el contador de caducidad del token en Redis y mandamos de vuelta un mensaje de inicio de sesión correcto, el token facilitado y el nombre de usuario del token.
+  2B. Si no existe, mandamos un mensaje de error indicando que el token ha caducado.
 
 * **CASO B --> INICIO DE SESIÓN SIN TOKEN:**
   En el otro caso de que se reciba el nombre de usuario y su contraseña, debemos realizar lo siguiente:
   1. Buscamos en la base de datos persistente si el nombre de usuario existe, si no existe o la contraseña es incorrecta enviamos un mensaje de error indicando que las credenciales son incorrectas.
   2. Si sí existe, actualizamos en la base de datos persistente la última fecha de inicio de sesión (para facilitar manejo de posibles errores)
   3. Revisamos si el usuario tenía un token válido en Redis.
-     * **4A.** Si sí tenía uno, actualizamos su fecha de caducidad a 1 día y lo devolvemos en un mensaje de inicio de sesión satisfactorio junto con el nombre de usuario.
-     * **4B.** Si no tenía un token, generamos uno nuevo, lo guardamos en Redis con una caducidad de 1 día y lo devolvemos en un mensaje de inicio de sesión satisfactorio junto con el nombre de usuario.
+  4A. Si sí tenía uno, actualizamos su fecha de caducidad a 1 día y lo devolvemos en un mensaje de inicio de sesión satisfactorio junto con el nombre de usuario.
+  4B. Si no tenía un token, generamos uno nuevo, lo guardamos en Redis con una caducidad de 1 día y lo devolvemos en un mensaje de inicio de sesión satisfactorio junto con el nombre de usuario.
 
 > En el caso que no se reciba token, nombre de usuario o contraseña o estos no sean válidos, se mandará un mensaje de error indicando que los datos de inicio de sesión son incorrectos.
 
 ### `validar_token`
 Este protocolo se encarga de revisar si un token es válido. Este protocolo está pensado para que el servidor de juegos pueda revisar siempre que quiera la veracidad del token que le da un usuario, para realizar tal acción correctamente se hace lo siguiente:
 1. Primero, recibe el token que le da el servidor de juegos para luego revisar en Redis si existe un jugador con ese token.
-   * **2A.** Si no existe un jugador, enviará un mensaje de error que indicará que el token es erróneo o caducó.
-   * **2B.** Si existe un jugador, mandará de vuelta que tal token es válido y el nombre de usuario del token (para que el servidor de juegos pueda verificar que se trata del mismo jugador).
+2A. Si no existe un jugador, enviará un mensaje de error que indicará que el token es erróneo o caducó.
+2B. Si existe un jugador, mandará de vuelta que tal token es válido y el nombre de usuario del token (para que el servidor de juegos pueda verificar que se trata del mismo jugador).
 
 ### `jugar`
 Este protocolo se encarga de permitir el acceso al juego en sí. Realiza lo siguiente:
 1. Recibe el token de sesión y comprobamos si es válido.
-   * **2A.** Si el token es válido, actualizamos su tiempo de caducidad a 3 meses, y enviamos de vuelta un mensaje de que todo salió bien.
-   * **2B.** Si el token es inválido o caducado, envía de vuelta un mensaje de error.
+2A. Si el token es válido, actualizamos su tiempo de caducidad a 3 meses, y enviamos de vuelta un mensaje de que todo salió bien.
+2B. Si el token es inválido o caducado, envía de vuelta un mensaje de error.
 
 ### `cerrar_sesion`
 Este protocolo se encarga del manejo de cierre de sesión. Realiza las siguientes acciones:
 1. Recibimos el token para comprobar si es válido.
-   * **2A.** Si el token es válido, actualizamos su tiempo de caducidad a un día y enviamos un mensaje de éxito.
-   * **2B.** Si el token no es válido, no se hace nada.
+2A. Si el token es válido, actualizamos su tiempo de caducidad a un día y enviamos un mensaje de éxito.
+2B. Si el token no es válido, no se hace nada.
 
 > Si se intenta realizar alguna acción distinta a las mencionadas en este apartado, se mandará un mensaje de acción no reconocida.
 
