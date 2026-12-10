@@ -206,6 +206,7 @@ class RedisRegistry:
             key=lambda s: (
                 int(s.get("players", 0)),
                 int(s.get("players", 0)) / max(int(s.get("max_players", 1)), 1),
-            )
+            ),
+            reverse=True,
         )
         return candidates[0], None
