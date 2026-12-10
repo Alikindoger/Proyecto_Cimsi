@@ -8,11 +8,11 @@ from typing import Any, Optional
 
 import redis.asyncio as redis
 
-KEY_WORLDS_SET = "gameserver:worlds"
-KEY_WORLD_MEMBERS_PREFIX = "gameserver:by_world:"
-KEY_INSTANCE_PREFIX = "gameserver:instance:"
+KEY_WORLDS_SET = "gameserver:worlds" # Nombre de la tabla de redis para mundos
+KEY_WORLD_MEMBERS_PREFIX = "gameserver:by_world:" # Tabla que asocia cada sala con un tipo de mundo
+KEY_INSTANCE_PREFIX = "gameserver:instance:" # Tabla de estados de cada sala
 
-
+# Coge del docker la variable de game_internal_host (que no existe asi que coge su ip local)
 def resolve_internal_host() -> str:
     env_host = os.getenv("GAME_INTERNAL_HOST", "").strip()
     if env_host:
@@ -22,7 +22,7 @@ def resolve_internal_host() -> str:
     except OSError:
         return "127.0.0.1"
 
-
+# Lee la contraseña de redis del fichero 
 def read_redis_password() -> Optional[str]:
     password = os.getenv("REDIS_PASSWORD")
     if password:
@@ -42,7 +42,7 @@ def read_redis_password() -> Optional[str]:
 class RedisRegistry:
     """Registra cada instancia de gameServer en Redis y elige el mejor servidor por mapa."""
 
-    def __init__(
+    def __init__( # Parseo de todas las variables necesarias
         self,
         server_id: str,
         world_id: str,
@@ -68,7 +68,7 @@ class RedisRegistry:
         self.heartbeat_interval = max(1, heartbeat_interval)
         self.heartbeat_ttl = max(self.heartbeat_interval + 2, heartbeat_ttl)
 
-        if redis_client is not None:
+        if redis_client is not None: # Crea la tabla de redis y le mete la información del servidor
             self.client = redis_client
         else:
             self.client = redis.Redis(
@@ -83,15 +83,15 @@ class RedisRegistry:
         self._heartbeat_task: Optional[asyncio.Task] = None
         self._stop_event = asyncio.Event()
 
-    @property
+    @property # Te dice donde esta la tabla en el redis
     def instance_key(self) -> str:
         return f"{KEY_INSTANCE_PREFIX}{self.server_id}"
 
-    @property
+    @property # Te dice el mapa que tienes
     def world_set_key(self) -> str:
         return f"{KEY_WORLD_MEMBERS_PREFIX}{self.world_id}"
 
-    async def publish_state(self, player_count: int) -> bool:
+    async def publish_state(self, player_count: int) -> bool: # Cuando se actualiza el mapa, que información se actualiza en el redis
         payload = {
             "server_id": self.server_id,
             "world": self.world_id,
@@ -103,7 +103,7 @@ class RedisRegistry:
             "internal_port": int(self.internal_port),
             "updated_at": time.time(),
         }
-        try:
+        try: # Si el mundo no se actualiza en 15 segundos, se borra la tabla del mundo (reinicio)
             await self.client.set(self.instance_key, json.dumps(payload), ex=self.heartbeat_ttl)
             await self.client.sadd(KEY_WORLDS_SET, self.world_id)
             await self.client.sadd(self.world_set_key, self.server_id)
@@ -112,7 +112,7 @@ class RedisRegistry:
             print(f"[RedisRegistry] No se pudo publicar estado en Redis: {exc}")
             return False
 
-    async def start_heartbeat(self, get_player_count) -> None:
+    async def start_heartbeat(self, get_player_count) -> None: # Mientras no se pare el servicio, actualiza el mundo constantemente
         self._stop_event.clear()
         await self.publish_state(get_player_count())
 
@@ -125,7 +125,7 @@ class RedisRegistry:
 
         self._heartbeat_task = asyncio.create_task(_loop())
 
-    async def unregister(self) -> None:
+    async def unregister(self) -> None: # Cuando se cierra el servidor se borra de las tablas del redis
         self._stop_event.set()
         if self._heartbeat_task is not None:
             self._heartbeat_task.cancel()
@@ -147,41 +147,41 @@ class RedisRegistry:
             if asyncio.iscoroutine(result):
                 await result
 
-    async def select_best_server(
+    async def select_best_server( # Escoge cual de los contenedores tiene menos carga para conectar alli los clientes
         self,
-        target_world: str,
-        exclude_server_id: Optional[str] = None,
+        target_world: str, # Nombre del mapa
+        exclude_server_id: Optional[str] = None, # Excluir algún contenedor en concreto
     ) -> tuple[Optional[dict[str, Any]], Optional[str]]:
         """Elige la instancia activa del mapa destino con menos jugadores y hueco libre."""
         world_key = f"{KEY_WORLD_MEMBERS_PREFIX}{target_world}"
         try:
-            server_ids = list(await self.client.smembers(world_key))
+            server_ids = list(await self.client.smembers(world_key)) # Lista de todos los servidores con el mundo que solicitamos
             if not server_ids:
-                return None, "WORLD_NOT_FOUND"
+                return None, "WORLD_NOT_FOUND" # Si no encuentra servidores con el mundo, error
 
-            keys = [f"{KEY_INSTANCE_PREFIX}{sid}" for sid in server_ids]
-            raw_entries = await self.client.mget(keys)
+            keys = [f"{KEY_INSTANCE_PREFIX}{sid}" for sid in server_ids] # Asocia las llaves de redis del diccionario con el id
+            raw_entries = await self.client.mget(keys) # Información del servidor
         except Exception as exc:
-            print(f"[RedisRegistry] Error consultando Redis para mapa '{target_world}': {exc}")
+            print(f"[RedisRegistry] Error consultando Redis para mapa '{target_world}': {exc}") 
             return None, "REDIS_UNAVAILABLE"
 
         live_servers: list[dict[str, Any]] = []
         stale_ids: list[str] = []
 
-        for sid, raw in zip(server_ids, raw_entries):
+        for sid, raw in zip(server_ids, raw_entries): # Asocia cada id del servidor con su información
             if not raw:
                 stale_ids.append(sid)
                 continue
             try:
                 entry = json.loads(raw)
-                if entry.get("world") == target_world:
+                if entry.get("world") == target_world: # Si el mundo es el que se está buscando lo añade a servidor conectable
                     live_servers.append(entry)
                 else:
                     stale_ids.append(sid)
             except (json.JSONDecodeError, TypeError):
                 stale_ids.append(sid)
 
-        if stale_ids:
+        if stale_ids: # Si el bloque de datos no tiene el formato correcto, lo borra de las tablas del redis
             try:
                 await self.client.srem(world_key, *stale_ids)
                 if not live_servers:
@@ -189,19 +189,19 @@ class RedisRegistry:
             except Exception:
                 pass
 
-        if exclude_server_id:
+        if exclude_server_id: # Saca los servidores excluidos de la lista
             live_servers = [s for s in live_servers if s.get("server_id") != exclude_server_id]
 
         if not live_servers:
             return None, "WORLD_NOT_FOUND"
 
-        candidates = [
+        candidates = [ # Saca el mundo con menos jugadores coneectados como el mejor
             s for s in live_servers if int(s.get("players", 0)) < int(s.get("max_players", 1))
         ]
         if not candidates:
             return None, "WORLD_FULL"
 
-        random.shuffle(candidates)
+        random.shuffle(candidates) # Si hay varios iguales lo escoge aleatoriamente
         candidates.sort(
             key=lambda s: (
                 int(s.get("players", 0)),

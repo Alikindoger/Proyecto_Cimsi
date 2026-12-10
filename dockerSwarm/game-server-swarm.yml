@@ -1,23 +1,23 @@
 services:
-  game-mapa1:
-    image: cimsi-game-server:swarm-v2
+  game-mapa1: # Instancias para mapa 1b
+    image: cimsi-game-server:swarm-v2 # Nombre contenedor
     environment:
-      GAME_HOST: "0.0.0.0"
-      GAME_PORT: "8081"
-      GAME_WORLD: "mapa1"
-      GAME_MAX_PLAYERS: "20"
-      TOKEN_MANAGER_URL: "ws://cimsi-token_token-manager:8765"
-      REDIS_HOST: "cimsi-redis_redis"
-      REDIS_PORT: "6379"
-      REDIS_PASSWORD_FILE: "/run/secrets/redis_password"
+      GAME_HOST: "0.0.0.0"  # Todas las interfaces de red 
+      GAME_PORT: "8081" # Puerto abierto del servidor
+      GAME_WORLD: "mapa1" # Mapa escogido
+      GAME_MAX_PLAYERS: "20" # Número máximo de jugadores
+      TOKEN_MANAGER_URL: "ws://cimsi-token_token-manager:8765" # URL token-manager
+      REDIS_HOST: "cimsi-redis_redis" # URL de redis
+      REDIS_PORT: "6379" # Puerto de redis
+      REDIS_PASSWORD_FILE: "/run/secrets/redis_password" # Fichero que contiene la contraseña de redis
     secrets:
-      - redis_password
+      - redis_password # Para crear el fichero
     networks:
-      - cimsi_net
+      - cimsi_net 
     deploy:
       replicas: 2
 
-  game-mapa2:
+  game-mapa2: # Otro contenedor igual pero con otro mapa
     image: cimsi-game-server:swarm-v2
     environment:
       GAME_HOST: "0.0.0.0"
