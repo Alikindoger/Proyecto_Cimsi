@@ -36,3 +36,10 @@ scrape_configs:
       - targets: ['192.168.1.18:9100']
         labels:
           nodo: 'db-manager'
+  - job_name: 'postgres'
+    static_configs:
+      - targets: ['cimsi-postgres_postgres-exporter:9187']
+
+  - job_name: 'redis'
+    static_configs:
+      - targets: ['cimsi-redis_redis-exporter:9121']

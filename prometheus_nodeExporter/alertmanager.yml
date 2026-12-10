@@ -2,7 +2,7 @@ global:
   resolve_timeout: 5m
 
 route:
-  group_by: ['alertname', 'instance']
+  group_by: ['alertname']
   group_wait: 10s
   group_interval: 1m
   repeat_interval: 1h
@@ -11,11 +11,11 @@ route:
 receivers:
   - name: 'discord-alertas'
     discord_configs:
-      # Sustituir por el enlace Webhook real al desplegar en la Raspberry Pi (NO subir el enlace real a GitHub)
-      - webhook_url: 'https://discord.com/api/webhooks/TU_ID_AQUI/TU_TOKEN_AQUI'
-        title: '[{{ .Status | toUpper }}] {{ .CommonLabels.alertname }}'
+      - webhook_url: 'https://discord.com/api/webhooks/1579203227654823959/sc6EeNe6vthrR2Vk0jjhqlCtF7nQH2uRdUcCI7EwrzQHR_llIwKwMRV0-xF1X182ngf5'
+        title: '🚨 Alerta en el Clúster Raspberry Pi ({{ .Status | toUpper }})'
         message: |
           {{ range .Alerts }}
-          **Servidor:** {{ .Labels.instance }}
-          **Detalle:** {{ .Annotations.description }}
+          **Alerta:** {{ .Labels.alertname }}
+          **Nodo/Instancia:** {{ .Labels.instance }}
+          **Descripción:** {{ .Annotations.description }}
           {{ end }}
