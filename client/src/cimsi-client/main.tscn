@@ -10,6 +10,8 @@ metadata/scene_file_path = "res://main.tscn"
 [node name="Camera2D" type="Camera2D" parent="." unique_id=2016863825]
 zoom = Vector2(4, 4)
 
+[node name="MapContainer" type="Node2D" parent="." unique_id=1711096837]
+
 [node name="Players" type="Node2D" parent="." unique_id=1711096838]
 
 [node name="GameManager" parent="." unique_id=244391308 instance=ExtResource("2_0xm2m")]

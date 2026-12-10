@@ -1,125 +1,213 @@
+import argparse
 import asyncio
-import websockets
 import json
 import os
-import argparse
+import signal
+import socket
+import sys
+
+import websockets
 from websockets.exceptions import ConnectionClosed
 
-# Parametros provisionales que se cambiarán cuando se despligue en la máquina
-ip = os.getenv("GAME_HOST", "127.0.0.1")
-port = 8081
+from redis_registry import RedisRegistry, read_redis_password, resolve_internal_host
 
 # Lista que guarda todas las conexiones (websockets) de los usuarios conectados
 connected_players = []
-
 player_position = {}
+registry = None
 
-def configure(): # Extrae los parametros del comando de inicio del servidor
-    
-    parser = argparse.ArgumentParser(description="Servidor WebSocket para un mundo de juego.")
+ip = "0.0.0.0"
+port = 8081
+WORLD_ID = "mapa1"
+SERVER_ID = "mapa1-local"
+MAX_PLAYERS = 20
+PUBLIC_URL = ""
+PUBLIC_PATH = ""
+INTERNAL_HOST = "127.0.0.1"
+
+
+def configure():
+    parser = argparse.ArgumentParser(description="Servidor WebSocket para un mapa del juego.")
     parser.add_argument("--host", type=str, help="Dirección IP del servidor")
     parser.add_argument("--port", type=int, help="Puerto del servidor")
-    parser.add_argument("--world", type=str, help="Identificador o nombre del mundo")
-    
+    parser.add_argument("--world", type=str, help="Identificador del mapa (ej: mapa1, mapa2)")
+    parser.add_argument("--server-id", type=str, help="ID único de esta instancia de sala")
+    parser.add_argument("--max-players", type=int, help="Capacidad máxima de jugadores")
+    parser.add_argument("--public-url", type=str, help="URL directa (pruebas locales sin NGINX)")
+    parser.add_argument("--public-path", type=str, help="Ruta detrás de NGINX (ej: /room/10.0.1.5)")
+
     args = parser.parse_args()
+    interactive = sys.stdin is not None and sys.stdin.isatty()
 
-
-    host = args.host or os.getenv("GAME_HOST") # O leemos el argumento dado o si es nulo lo obtenemos del SO.
+    host = args.host or os.getenv("GAME_HOST")
     if not host:
-        host = input("Introduce la IP del servidor [127.0.0.1]: ").strip() or "127.0.0.1" # Se pide una IP o se deja por defecto en local
+        host = (input("Introduce la IP del servidor [0.0.0.0]: ").strip() or "0.0.0.0") if interactive else "0.0.0.0"
 
-    port = args.port
-    if not port:
+    srv_port = args.port
+    if not srv_port:
         env_port = os.getenv("GAME_PORT")
         if env_port:
-            port = int(env_port)
-        else:
+            srv_port = int(env_port)
+        elif interactive:
             raw_port = input("Introduce el puerto del servidor [8081]: ").strip()
-            port = int(raw_port) if raw_port else 8081  # Se pide un puerto o se deja por defecto en 8081
+            srv_port = int(raw_port) if raw_port else 8081
+        else:
+            srv_port = 8081
 
-    world_id = args.world or os.getenv("GAME_WORLD") # O leemos el argumento dado o si es nulo lo obtenemos del SO.
+    world_id = args.world or os.getenv("GAME_WORLD") or os.getenv("GAME_MAP")
     if not world_id:
-        world_id = input("Introduce el nombre/ID del mundo [mundo_1]: ").strip() or "mundo_1" # Se pide un nombre de mundo o se deja en un mundo por defecto.
+        world_id = (input("Introduce el nombre/ID del mapa [mapa1]: ").strip() or "mapa1") if interactive else "mapa1"
 
-    return host, port, world_id # Devolvemos las variables
+    server_id = (
+        args.server_id
+        or os.getenv("GAME_SERVER_ID")
+        or f"{world_id}-{socket.gethostname()}"
+    ).strip()
+    max_players = args.max_players or int(os.getenv("GAME_MAX_PLAYERS", "20"))
+    internal_host = resolve_internal_host()
+    public_url = (args.public_url or os.getenv("GAME_PUBLIC_URL", "")).strip()
+    public_path = (args.public_path or os.getenv("GAME_PUBLIC_PATH", "") or f"/room/{internal_host}").strip()
+
+    return host, srv_port, world_id.strip(), server_id, max_players, internal_host, public_url, public_path
 
 
-ip, port, WORLD_ID = configure()
+def get_player_id(ws):
+    return str(ws.id)
 
 
-# Protocolo de inicio para que los usuarios que se conectan reciban la información sobre el servidor
+def build_switch_message(target_server):
+    return {
+        "TYPE": "SWITCH_SERVER",
+        "WORLD": target_server["world"],
+        "SERVER_ID": target_server["server_id"],
+        "SERVER_URL": target_server.get("public_url", ""),
+        "SERVER_PATH": target_server.get("public_path", ""),
+        "PLAYERS": int(target_server.get("players", 0)),
+        "MAX_PLAYERS": int(target_server.get("max_players", 0)),
+    }
+
+
+def build_change_world_error(code, target_world):
+    messages = {
+        "INVALID_WORLD": "El mapa solicitado no es válido.",
+        "ALREADY_IN_WORLD": f"Ya estás en el mapa '{target_world}'.",
+        "WORLD_NOT_FOUND": f"No hay servidores activos para el mapa '{target_world}'.",
+        "WORLD_FULL": f"Todos los servidores del mapa '{target_world}' están llenos.",
+        "REDIS_UNAVAILABLE": "No se pudo consultar Redis para elegir servidor.",
+    }
+    return {
+        "TYPE": "CHANGE_WORLD_ERROR",
+        "CODE": code,
+        "WORLD": target_world,
+        "MESSAGE": messages.get(code, "No se pudo cambiar de mapa."),
+    }
+
+
+async def publish_player_count():
+    if registry is not None:
+        await registry.publish_state(len(connected_players))
+
+
 async def init(webs):
-    message = {}
-    message["TYPE"] = "INIT"
-    message["ID"] = webs.id.int
-    message["X"] = player_position[webs][0] #nos manda nuestra posicon de inicio
-    message["Y"] = player_position[webs][1]
-
+    message = {
+        "TYPE": "INIT",
+        "ID": get_player_id(webs),
+        "X": player_position[webs][0],
+        "Y": player_position[webs][1],
+        "WORLD": WORLD_ID,
+        "SERVER_ID": SERVER_ID,
+    }
     await unicast(message, webs)
 
-
-    for ws in connected_players:
+    for ws in list(connected_players):
         if ws != webs:
-            message.clear()
-            message["TYPE"] = "PLAYER_RESET"
-            message["ID"] = ws.id.int
-            message["X"] = player_position[ws][0] #posicion de los otros jugadores ya conectados
-            message["Y"] = player_position[ws][1]
-            await unicast(message, webs)
+            other_msg = {
+                "TYPE": "PLAYER_RESET",
+                "ID": get_player_id(ws),
+                "X": player_position[ws][0],
+                "Y": player_position[ws][1],
+            }
+            await unicast(other_msg, webs)
 
 
 async def handle_player_move(web, data):
-    data_to_send = {}
-    data_to_send["TYPE"] = "PLAYER_MOVED"
-    data_to_send["X"] = data["X"]
-    data_to_send["Y"] = data["Y"]
-    data_to_send["ID"] = web.id.int
+    data_to_send = {
+        "TYPE": "PLAYER_MOVED",
+        "X": data["X"],
+        "Y": data["Y"],
+        "ID": get_player_id(web),
+    }
+    player_position[web] = (data["X"], data["Y"])
+    await broadcast(data_to_send, web)
 
-    player_position[web] = (data["X"],data["Y"]) # almacena informacion redis
 
-    await broadcast(data_to_send,web)
+async def handle_change_world(ws, data):
+    target_world = data.get("WORLD")
+    if not isinstance(target_world, str) or not target_world.strip():
+        await unicast(build_change_world_error("INVALID_WORLD", ""), ws)
+        return
+
+    target_world = target_world.strip()
+    if target_world == WORLD_ID:
+        await unicast(build_change_world_error("ALREADY_IN_WORLD", target_world), ws)
+        return
+
+    if registry is None:
+        await unicast(build_change_world_error("REDIS_UNAVAILABLE", target_world), ws)
+        return
+
+    best_server, error_code = await registry.select_best_server(target_world)
+    if error_code or best_server is None:
+        await unicast(build_change_world_error(error_code or "WORLD_NOT_FOUND", target_world), ws)
+        return
+
+    print(
+        f"Cambiando jugador {get_player_id(ws)} de {SERVER_ID} ({WORLD_ID}) "
+        f"a {best_server['server_id']} ({best_server['world']})"
+    )
+    await unicast(build_switch_message(best_server), ws)
 
 
-# Protocolo para que el resto de usuarios (ya conectados) sepan cuando otro se conecta al servidor
 async def player_reset(ws):
-    message = {}
-    message["TYPE"] = "PLAYER_RESET"
-    message["X"] = player_position[ws][0]
-    message["Y"] = player_position[ws][1]
-    message["ID"] = ws.id.int
+    message = {
+        "TYPE": "PLAYER_RESET",
+        "X": player_position[ws][0],
+        "Y": player_position[ws][1],
+        "ID": get_player_id(ws),
+    }
+    await broadcast(message, ws)
 
-    await broadcast(message,ws)
 
-async def verify_connection(data,ws):
+async def verify_connection(data, ws):
     if not isinstance(data, dict):
         return False
 
     token = data.get("TOKEN")
     if await verify_token(token):
-        player_position[ws] = (0.0,0.0) # posicion de inicio (cambiar con redis)
+        player_position[ws] = (0.0, 0.0)
         return True
-    else:
-        print("Token invalido") # TO-DO: Protocolo conexion invalida
-        return False
+
+    print("Token invalido")
+    return False
 
 
 async def verify_token(token):
+    if os.getenv("SKIP_TOKEN_VALIDATION", "").strip().lower() in ("1", "true", "yes"):
+        return True
+
     if not isinstance(token, str) or not token:
         return False
 
     url = os.getenv("TOKEN_MANAGER_URL", "ws://cimsi-token_token-manager:8765")
 
     try:
-        async with websockets.connect(url) as cliente: # Creamos la conexion con el tokenManager y le enviamos el token a validar
+        async with websockets.connect(url) as cliente:
             message = {
                 "ACTION": "validar_token",
-                "TOKEN": token
+                "TOKEN": token,
             }
-
             await cliente.send(json.dumps(message))
-
-            respuesta = json.loads(await asyncio.wait_for(cliente.recv(), timeout=5.0)) # Pasa JSON a python DICT
-
+            respuesta = json.loads(await asyncio.wait_for(cliente.recv(), timeout=5.0))
     except (OSError, asyncio.TimeoutError, ConnectionClosed, json.JSONDecodeError) as e:
         print(f"No se pudo validar la sesión con Token Manager: {e}")
         return False
@@ -129,69 +217,143 @@ async def verify_token(token):
         and respuesta.get("VALID") is True
     )
 
-# Protocolo para cuando se desconecta un usuario
+
 async def disconnect(ws):
+    removed = False
     if ws in connected_players:
         connected_players.remove(ws)
+        removed = True
     player_position.pop(ws, None)
-    message = {}
-    message["TYPE"] = "DISCONNECT"
-    message["ID"] = ws.id.int
-    await broadcast(message, ws)
 
-# Manda un mensaje a un solo usuario
-async def unicast(message,ws):
-    await ws.send(json.dumps(message))
+    if removed:
+        message = {
+            "TYPE": "DISCONNECT",
+            "ID": get_player_id(ws),
+        }
+        await broadcast(message, ws)
+        await publish_player_count()
 
-# Manda mensaje a todos los usuarios (pudiendose exceptuar uno de forma opcional)
+
+async def unicast(message, ws):
+    try:
+        await ws.send(json.dumps(message))
+    except ConnectionClosed:
+        pass
+
+
 async def broadcast(message, avoid_ws=None):
-    for ws in connected_players.copy():
+    payload = json.dumps(message)
+    for ws in list(connected_players):
         if ws is avoid_ws:
             continue
         try:
-            await ws.send(json.dumps(message))
+            await ws.send(payload)
         except ConnectionClosed:
-            continue  # Envia el json al cliente
+            continue
 
-# Función que realiza todos los protocolos necesarios al conectarse un usuario
+
 async def handler(websocket):
-
-    print("¡Cliente conectado!")
+    print(f"¡Cliente conectado en {SERVER_ID} ({WORLD_ID})!")
 
     try:
-        connection_info = await asyncio.wait_for(websocket.recv(), timeout=10.0) # esperamos el primer mensaje del cliente
+        connection_info = await asyncio.wait_for(websocket.recv(), timeout=10.0)
         parsed_info = json.loads(connection_info)
     except (asyncio.TimeoutError, ConnectionClosed, json.JSONDecodeError):
         await websocket.close()
         return
 
     if not await verify_connection(parsed_info, websocket):
-        await websocket.close() # cerramos conexion si no se verifica
+        await websocket.close(code=4001, reason="Token invalido")
         return
-    # si verdadero, iniciamos la conexión al servidor
+
+    # Si esta sala está llena, intentar redirigir a otra instancia libre del mismo mapa
+    if len(connected_players) >= MAX_PLAYERS and registry is not None:
+        alt_server, _ = await registry.select_best_server(WORLD_ID, exclude_server_id=SERVER_ID)
+        if alt_server is not None:
+            await unicast(build_switch_message(alt_server), websocket)
+            await websocket.close(code=1000, reason="Sala llena, redirigiendo")
+            return
+        await unicast(build_change_world_error("WORLD_FULL", WORLD_ID), websocket)
+        await websocket.close(code=4002, reason="Servidor lleno")
+        return
 
     connected_players.append(websocket)
+    await publish_player_count()
 
     try:
         await init(websocket)
         await player_reset(websocket)
 
         async for msg in websocket:
-            data = json.loads(msg) # Pasa JSON a python DICT
+            try:
+                data = json.loads(msg)
+            except json.JSONDecodeError:
+                continue
+            if not isinstance(data, dict):
+                continue
 
             match data.get("TYPE"):
                 case "PLAYER_MOVE":
                     await handle_player_move(websocket, data)
+                case "CHANGE_WORLD":
+                    await handle_change_world(websocket, data)
 
     except ConnectionClosed:
         pass
     finally:
         await disconnect(websocket)
-        
+
+
 async def main():
-    print("Servidor escuchando")
-    async with websockets.serve(handler, ip, port): # Abre la conexión con el cliente
-        await asyncio.Future()
+    global ip, port, WORLD_ID, SERVER_ID, MAX_PLAYERS, INTERNAL_HOST, PUBLIC_URL, PUBLIC_PATH, registry
+
+    (
+        ip,
+        port,
+        WORLD_ID,
+        SERVER_ID,
+        MAX_PLAYERS,
+        INTERNAL_HOST,
+        PUBLIC_URL,
+        PUBLIC_PATH,
+    ) = configure()
+
+    registry = RedisRegistry(
+        server_id=SERVER_ID,
+        world_id=WORLD_ID,
+        max_players=MAX_PLAYERS,
+        internal_host=INTERNAL_HOST,
+        internal_port=port,
+        public_url=PUBLIC_URL,
+        public_path=PUBLIC_PATH,
+        redis_host=os.getenv("REDIS_HOST", "cimsi-redis_redis"),
+        redis_port=int(os.getenv("REDIS_PORT", "6379")),
+        redis_password=read_redis_password(),
+    )
+
+    stop_event = asyncio.Event()
+    loop = asyncio.get_running_loop()
+    for sig in (signal.SIGINT, signal.SIGTERM):
+        try:
+            loop.add_signal_handler(sig, stop_event.set)
+        except NotImplementedError:
+            pass
+
+    await registry.start_heartbeat(lambda: len(connected_players))
+    print(
+        f"Servidor '{SERVER_ID}' (mapa='{WORLD_ID}') escuchando en ws://{ip}:{port} "
+        f"| ruta='{PUBLIC_PATH}' | url_publica='{PUBLIC_URL or '(via NGINX)'}'"
+    )
+
+    try:
+        async with websockets.serve(handler, ip, port):
+            await stop_event.wait()
+    finally:
+        await registry.unregister()
+
 
 if __name__ == "__main__":
-    asyncio.run(main())
+    try:
+        asyncio.run(main())
+    except KeyboardInterrupt:
+        pass
