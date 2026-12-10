@@ -1,18 +1,44 @@
-version: "3.8"
-
 services:
-  game-server:
-    image: cimsi-game-server:swarm-v1
+  game-mapa1:
+    image: cimsi-game-server:swarm-v2
     environment:
       GAME_HOST: "0.0.0.0"
+      GAME_PORT: "8081"
+      GAME_WORLD: "mapa1"
+      GAME_MAX_PLAYERS: "20"
       TOKEN_MANAGER_URL: "ws://cimsi-token_token-manager:8765"
+      REDIS_HOST: "cimsi-redis_redis"
+      REDIS_PORT: "6379"
+      REDIS_PASSWORD_FILE: "/run/secrets/redis_password"
+    secrets:
+      - redis_password
     networks:
       - cimsi_net
     deploy:
-      replicas: 1
-      placement:
-        constraints:
-          - node.hostname == Worker-1
+      replicas: 2
+
+  game-mapa2:
+    image: cimsi-game-server:swarm-v2
+    environment:
+      GAME_HOST: "0.0.0.0"
+      GAME_PORT: "8081"
+      GAME_WORLD: "mapa2"
+      GAME_MAX_PLAYERS: "20"
+      TOKEN_MANAGER_URL: "ws://cimsi-token_token-manager:8765"
+      REDIS_HOST: "cimsi-redis_redis"
+      REDIS_PORT: "6379"
+      REDIS_PASSWORD_FILE: "/run/secrets/redis_password"
+    secrets:
+      - redis_password
+    networks:
+      - cimsi_net
+    deploy:
+      replicas: 2
+
+secrets:
+  redis_password:
+    external: true
+    name: cimsi_redis_password
 
 networks:
   cimsi_net:
