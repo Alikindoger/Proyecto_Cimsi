@@ -128,7 +128,7 @@ Las dependencias se encuentran en `requirements.txt`, las cuales son: `websocket
 
 ### 4.4) Despliegue
 
-Se implementa una política de reinicio en Docker para levantar el contenedor de manera automática ante algún fallo o reinicio. Por otro lado, para monitorizar el servicio, se realiza un despliegue en paralelo del contenedor `"prom/node-exporter"` con `--net="host"` en el puerto `9100`, permitiendo así la exposición de métricas de hardware de la VM a Prometheus.
+Se implementa una política de reinicio en Docker para levantar el contenedor de manera automática ante algún fallo o reinicio.
 
 **EJEMPLO DE EJECUCIÓN:**
 
