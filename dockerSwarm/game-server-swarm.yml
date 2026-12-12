@@ -16,6 +16,10 @@ services:
       - cimsi_net 
     deploy:
       replicas: 2
+      placement:
+        max_replicas_per_node: 1 # Como mucho una sala de este mapa en cada worker, para que no acaben las dos juntas
+        constraints:
+          - node.labels.game == true # Hay que poner antes la etiqueta game=true a Worker-1 y Worker-2. Así el juego no se va a DB-Manager ni cambia de placa
 
   game-mapa2: # Otro contenedor igual pero con otro mapa
     image: cimsi-game-server:swarm-v2
@@ -34,6 +38,10 @@ services:
       - cimsi_net
     deploy:
       replicas: 2
+      placement:
+        max_replicas_per_node: 1 # Como mucho una sala de este mapa en cada worker, para que no acaben las dos juntas
+        constraints:
+          - node.labels.game == true # Hay que poner antes la etiqueta game=true a Worker-1 y Worker-2. Así el juego no se va a DB-Manager ni cambia de placa
 
 secrets:
   redis_password:
