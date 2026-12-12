@@ -1,7 +1,6 @@
 import asyncio
 import json
 import os
-import random
 import socket
 import time
 from typing import Any, Optional
@@ -147,12 +146,16 @@ class RedisRegistry:
             if asyncio.iscoroutine(result):
                 await result
 
-    async def select_best_server( # Escoge cual de los contenedores tiene menos carga para conectar alli los clientes
+    async def select_best_server( # Escoge el contenedor más lleno que aún tenga hueco para conectar alli los clientes
         self,
         target_world: str, # Nombre del mapa
         exclude_server_id: Optional[str] = None, # Excluir algún contenedor en concreto
     ) -> tuple[Optional[dict[str, Any]], Optional[str]]:
-        """Elige la instancia activa del mapa destino con menos jugadores y hueco libre."""
+        """
+        Elige la instancia activa del mapa destino con MAS jugadores que aun tenga hueco libre
+        (players < max_players). En empate elige de forma determinista por server_id para
+        agrupar a los jugadores en la misma sala hasta llenarla.
+        """
         world_key = f"{KEY_WORLD_MEMBERS_PREFIX}{target_world}"
         try:
             server_ids = list(await self.client.smembers(world_key)) # Lista de todos los servidores con el mundo que solicitamos
@@ -162,7 +165,7 @@ class RedisRegistry:
             keys = [f"{KEY_INSTANCE_PREFIX}{sid}" for sid in server_ids] # Asocia las llaves de redis del diccionario con el id
             raw_entries = await self.client.mget(keys) # Información del servidor
         except Exception as exc:
-            print(f"[RedisRegistry] Error consultando Redis para mapa '{target_world}': {exc}") 
+            print(f"[RedisRegistry] Error consultando Redis para mapa '{target_world}': {exc}")
             return None, "REDIS_UNAVAILABLE"
 
         live_servers: list[dict[str, Any]] = []
@@ -195,18 +198,16 @@ class RedisRegistry:
         if not live_servers:
             return None, "WORLD_NOT_FOUND"
 
-        candidates = [ # Saca el mundo con menos jugadores coneectados como el mejor
+        candidates = [ # Se queda solo con las salas que aún tienen hueco
             s for s in live_servers if int(s.get("players", 0)) < int(s.get("max_players", 1))
         ]
         if not candidates:
             return None, "WORLD_FULL"
 
-        random.shuffle(candidates) # Si hay varios iguales lo escoge aleatoriamente
-        candidates.sort(
+        candidates.sort( # Ordena las salas y la primera de la lista es la elegida
             key=lambda s: (
-                int(s.get("players", 0)),
-                int(s.get("players", 0)) / max(int(s.get("max_players", 1)), 1),
-            ),
-            reverse=True,
+                -int(s.get("players", 0)), # En negativo para que la sala con más jugadores quede primera
+                str(s.get("server_id", "")), # Si hay empate, por orden de server_id (todos los contenedores eligen la misma sala)
+            )
         )
         return candidates[0], None

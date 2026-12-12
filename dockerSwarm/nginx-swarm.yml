@@ -12,10 +12,9 @@ services:
     networks:
       - cimsi_net
     deploy:
-      replicas: 1
+      replicas: 2
       placement:
-        constraints:
-          - node.hostname == Load-Manager-1
+        max_replicas_per_node: 1
 
 configs:
   nginx_proxy:
