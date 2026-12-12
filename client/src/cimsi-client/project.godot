@@ -25,6 +25,10 @@ SessionManager="*uid://cqqxtcrg2c5ow"
 window/stretch/mode="canvas_items"
 window/stretch/aspect="expand"
 
+[dotnet]
+
+project/assembly_name="CIMSI_client"
+
 [physics]
 
 3d/physics_engine="Jolt Physics"
