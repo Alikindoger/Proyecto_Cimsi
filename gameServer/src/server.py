@@ -25,7 +25,7 @@ PUBLIC_URL = ""
 PUBLIC_PATH = ""
 INTERNAL_HOST = "127.0.0.1"
 
-
+# Configura variables de entorno
 def configure():
     parser = argparse.ArgumentParser(description="Servidor WebSocket para un mapa del juego.")
     parser.add_argument("--host", type=str, help="Dirección IP del servidor")
@@ -74,7 +74,7 @@ def configure():
 def get_player_id(ws):
     return str(ws.id)
 
-
+# Mensaje con los datos del servidor
 def build_switch_message(target_server):
     return {
         "TYPE": "SWITCH_SERVER",
@@ -86,7 +86,7 @@ def build_switch_message(target_server):
         "MAX_PLAYERS": int(target_server.get("max_players", 0)),
     }
 
-
+# Mensajes de error
 def build_change_world_error(code, target_world):
     messages = {
         "INVALID_WORLD": "El mapa solicitado no es válido.",
@@ -102,12 +102,12 @@ def build_change_world_error(code, target_world):
         "MESSAGE": messages.get(code, "No se pudo cambiar de mapa."),
     }
 
-
+# Contador de clientes conectados
 async def publish_player_count():
     if registry is not None:
         await registry.publish_state(len(connected_players))
 
-
+# Mensaje init (Datos del mundo para clientes recién conectados)
 async def init(webs):
     message = {
         "TYPE": "INIT",
@@ -119,7 +119,7 @@ async def init(webs):
     }
     await unicast(message, webs)
 
-    for ws in list(connected_players):
+    for ws in list(connected_players): # Manda al resto de clientes los datos del cliente recién conectado
         if ws != webs:
             other_msg = {
                 "TYPE": "PLAYER_RESET",
@@ -129,7 +129,7 @@ async def init(webs):
             }
             await unicast(other_msg, webs)
 
-
+# Mensaje para jugadores que se han movido
 async def handle_player_move(web, data):
     data_to_send = {
         "TYPE": "PLAYER_MOVED",
@@ -140,7 +140,7 @@ async def handle_player_move(web, data):
     player_position[web] = (data["X"], data["Y"])
     await broadcast(data_to_send, web)
 
-
+# Solicitud para cambiar de mundo por portal
 async def handle_change_world(ws, data):
     target_world = data.get("WORLD")
     if not isinstance(target_world, str) or not target_world.strip():
@@ -167,7 +167,7 @@ async def handle_change_world(ws, data):
     )
     await unicast(build_switch_message(best_server), ws)
 
-
+# Mensaje en caso de que sea necesario reiniciar el mundo
 async def player_reset(ws):
     message = {
         "TYPE": "PLAYER_RESET",
@@ -177,7 +177,7 @@ async def player_reset(ws):
     }
     await broadcast(message, ws)
 
-
+# Verificador de conexion con token manager
 async def verify_connection(data, ws):
     if not isinstance(data, dict):
         return False
@@ -190,7 +190,7 @@ async def verify_connection(data, ws):
     print("Token invalido")
     return False
 
-
+# Verificador de token con token manager
 async def verify_token(token):
     if os.getenv("SKIP_TOKEN_VALIDATION", "").strip().lower() in ("1", "true", "yes"):
         return True
@@ -217,7 +217,7 @@ async def verify_token(token):
         and respuesta.get("VALID") is True
     )
 
-
+# Cierra la conexión con un cliente
 async def disconnect(ws):
     removed = False
     if ws in connected_players:
@@ -233,14 +233,14 @@ async def disconnect(ws):
         await broadcast(message, ws)
         await publish_player_count()
 
-
+# Envia el mensaje a un solo cliente
 async def unicast(message, ws):
     try:
         await ws.send(json.dumps(message))
     except ConnectionClosed:
         pass
 
-
+# Envia el mensaje a todos los clientes (pudiendo exceptuar uno)
 async def broadcast(message, avoid_ws=None):
     payload = json.dumps(message)
     for ws in list(connected_players):
@@ -250,6 +250,14 @@ async def broadcast(message, avoid_ws=None):
             await ws.send(payload)
         except ConnectionClosed:
             continue
+
+
+# Espera a que el cliente cierre la conexión tras avisarle de la redirección; si no lo hace en 1 segundo, la cierra el servidor
+async def close_after_redirect(websocket, reason="Redirigiendo"):
+    try:
+        await asyncio.wait_for(websocket.wait_closed(), timeout=1.0)
+    except asyncio.TimeoutError:
+        await websocket.close(code=1000, reason=reason)
 
 
 async def handler(websocket):
@@ -266,17 +274,42 @@ async def handler(websocket):
         await websocket.close(code=4001, reason="Token invalido")
         return
 
-    # Si esta sala está llena, intentar redirigir a otra instancia libre del mismo mapa
-    if len(connected_players) >= MAX_PLAYERS and registry is not None:
-        alt_server, _ = await registry.select_best_server(WORLD_ID, exclude_server_id=SERVER_ID)
-        if alt_server is not None:
-            await unicast(build_switch_message(alt_server), websocket)
-            await websocket.close(code=1000, reason="Sala llena, redirigiendo")
-            return
+    # 1. Si esta sala está llena, redirigir a otra instancia libre del mismo mapa
+    # (si no hay ninguna libre, se avisa al cliente con WORLD_FULL y se cierra la conexión)
+    if len(connected_players) >= MAX_PLAYERS:
+        if registry is not None:
+            alt_server, _ = await registry.select_best_server(WORLD_ID, exclude_server_id=SERVER_ID)
+            if alt_server is not None:
+                print(
+                    f"Sala {SERVER_ID} llena ({len(connected_players)}/{MAX_PLAYERS}), "
+                    f"redirigiendo a {alt_server['server_id']}"
+                )
+                await unicast(build_switch_message(alt_server), websocket)
+                await close_after_redirect(websocket, "Sala llena, redirigiendo")
+                return
         await unicast(build_change_world_error("WORLD_FULL", WORLD_ID), websocket)
         await websocket.close(code=4002, reason="Servidor lleno")
         return
 
+    # 2. Agrupar jugadores en la sala más llena que aún tenga hueco (evita dispersión por round-robin de Swarm)
+    if registry is not None:
+        best_server, _ = await registry.select_best_server(WORLD_ID)
+        if best_server is not None and best_server.get("server_id") != SERVER_ID:
+            best_players = int(best_server.get("players", 0))
+            best_id = str(best_server.get("server_id", ""))
+            my_players = len(connected_players)
+            # Solo se redirige si la otra sala tiene más jugadores; en empate gana el server_id menor
+            # para que dos salas iguales no se manden el jugador la una a la otra
+            if best_players > my_players or (best_players == my_players and best_id < SERVER_ID):
+                print(
+                    f"Redirigiendo entrada en {SERVER_ID} ({my_players}/{MAX_PLAYERS}) "
+                    f"hacia {best_id} ({best_players}/{best_server.get('max_players', MAX_PLAYERS)})"
+                )
+                await unicast(build_switch_message(best_server), websocket)
+                await close_after_redirect(websocket, "Redirigiendo a sala mas llena")
+                return
+
+    # 3. El jugador se queda en esta sala: se añade a la lista y se actualiza el contador en Redis
     connected_players.append(websocket)
     await publish_player_count()
 

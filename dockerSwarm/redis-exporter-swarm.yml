@@ -16,3 +16,6 @@ services:
       - cimsi_net
     deploy:
       replicas: 1
+      placement:
+        constraints:
+          - node.labels.cache == redis # Misma etiqueta que Redis (cache=redis en Worker-2), para que el exportador esté siempre a su lado

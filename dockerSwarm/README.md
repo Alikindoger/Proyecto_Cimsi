@@ -159,3 +159,50 @@ Pi y el almacenamiento de PostgreSQL en el SSD del nodo correspondiente.
 Antes de publicar la imagen de TokenManager en un registro, retirar las
 
 credenciales incluidas en su Dockerfile y en los valores por defecto del código.
+
+## Reparto fijo de servicios por etiquetas
+
+Con esta configuración, cada servicio va siempre a la misma placa. Se consigue con etiquetas en los nodos y restricciones en los ficheros `*-swarm.yml`.
+
+| Servicio | Dónde va | Cómo se fija |
+|---|---|---|
+| `game-mapa1`, `game-mapa2` | Worker-1 y Worker-2, una sala de cada mapa en cada uno | `node.labels.game == true` y `max_replicas_per_node: 1` |
+| `nginx` | Worker-1 y Worker-2, uno en cada uno | `node.labels.game == true` y `max_replicas_per_node: 1` |
+| `redis`, `redis-exporter` | Worker-2 | `node.labels.cache == redis` |
+| `postgres`, `postgres-exporter` | DB-Manager | `node.labels.db == postgres` |
+| `token-manager` | Token-Manager | `node.labels.app == token-manager` |
+| `prometheus`, `alertmanager` | Load-Manager-1 | `node.role == manager` |
+| `node-exporter` | Todos los nodos del Swarm | `mode: global` |
+
+### Aplicarlo
+
+Todo se ejecuta en Load-Manager-1, desde la raíz del repositorio ya actualizado. Al desplegar se reinician las salas y nginx, así que se corta a quien esté jugando.
+
+Primero, las etiquetas. Si se despliega sin ellas, el juego y nginx se quedan sin ningún nodo donde arrancar.
+
+```bash
+sudo docker node update --label-add game=true Worker-1
+sudo docker node update --label-add game=true Worker-2
+```
+
+Después, los stacks:
+
+```bash
+sudo docker stack deploy --resolve-image never -c dockerSwarm/game-server-swarm.yml cimsi-game
+sudo docker stack deploy --resolve-image changed -c dockerSwarm/nginx-swarm.yml cimsi-proxy
+sudo docker stack deploy --resolve-image changed -c dockerSwarm/redis-swarm.yml -c dockerSwarm/redis-exporter-swarm.yml cimsi-redis
+```
+
+La imagen del juego no está en ningún registro: tiene que estar cargada antes en los dos workers (por eso `--resolve-image never`).
+
+### Comprobarlo
+
+```bash
+sudo docker service ps --filter desired-state=running cimsi-game_game-mapa1 cimsi-game_game-mapa2 cimsi-proxy_nginx cimsi-redis_redis-exporter
+```
+
+Tiene que salir una réplica de cada mapa y un nginx en cada worker, y `redis-exporter` en Worker-2.
+
+### Si cae un worker
+
+Sus salas no pasan al otro: quedan pendientes y arrancan solas cuando el nodo vuelve. Mientras tanto, el otro worker sigue con una sala de cada mapa (20 jugadores por mapa en vez de 40). Si cae Worker-2, también se para Redis, que solo tiene una réplica.

@@ -12,10 +12,11 @@ services:
     networks:
       - cimsi_net
     deploy:
-      replicas: 1
+      replicas: 2
       placement:
+        max_replicas_per_node: 1 # Como mucho un nginx en cada worker
         constraints:
-          - node.hostname == Load-Manager-1
+          - node.labels.game == true # Misma etiqueta que el juego (game=true en Worker-1 y Worker-2), para que nginx tampoco cambie de placa
 
 configs:
   nginx_proxy:
