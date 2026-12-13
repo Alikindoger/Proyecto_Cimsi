@@ -7,7 +7,7 @@ extends Node
 # - Cluster Raspberry Pi en LAN local via NGINX: "ws://192.168.1.13/tokens"
 # - Local via NGINX (si nginx-local.conf tiene location = /tokens): "ws://127.0.0.1:8081/tokens"
 # - Local directo (python server.py o docker run -p 8765:8765): "ws://127.0.0.1:8765"
-@export var tk_manager_url : String = "ws://100.103.158.48/tokens"
+@export var tk_manager_url : String = "ws://192.168.1.100/tokens"
 # 10s porque bcrypt (rounds=12) en tokenManager puede tardar varios segundos en Raspberry Pi
 @export var timeout_seg : float = 10.0
 

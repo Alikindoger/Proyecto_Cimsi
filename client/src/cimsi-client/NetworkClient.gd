@@ -2,7 +2,7 @@ extends Node
 
 # URL del servidor de juego por VPN (NGINX en load-manager-1)
 # Para pruebas en local: "ws://127.0.0.1:8081"
-@export var server_url : String = "ws://100.103.158.48"
+@export var server_url : String = "ws://192.168.1.100"
 
 signal world_changed(world_name: String, server_id: String)
 signal switching_server(target_world: String, target_server_id: String, target_url: String)
